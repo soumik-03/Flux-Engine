@@ -708,6 +708,86 @@
     }
     .hidden { display: none !important; }
 
+    /* ---------- Instant Analytics Report (BI View) ---------- */
+    .report-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-bottom: 1px solid var(--line);
+    }
+    .report-kpi {
+      padding: 22px 24px;
+      border-right: 1px solid var(--line);
+    }
+    .report-kpi:last-child { border-right: none; }
+    .report-kpi-lbl {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+    }
+    .report-kpi-val {
+      font-size: 1.9rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin-top: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .report-kpi-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 0.85fr 1.15fr 1fr;
+      border-bottom: 1px solid var(--line);
+    }
+    .chart-card {
+      padding: 24px;
+      border-right: 1px solid var(--line);
+    }
+    .chart-card:last-child { border-right: none; }
+    .chart-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      margin-bottom: 14px;
+    }
+    .donut-wrap {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .donut-legend { display: flex; flex-direction: column; gap: 8px; font-family: var(--font-mono); font-size: 11.5px; }
+    .leg-row { display: flex; align-items: center; gap: 8px; }
+    .leg-sw { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+    .bar-list { display: flex; flex-direction: column; gap: 9px; }
+    .bar-row { display: grid; grid-template-columns: minmax(70px, 110px) 1fr auto; gap: 10px; align-items: center; font-family: var(--font-mono); font-size: 11px; }
+    .bar-track { height: 10px; background: var(--bg-paper-alt); border: 1px solid var(--line); overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent-blue); }
+    .bar-fill.err { background: var(--bad); }
+    .bar-fill.ok { background: var(--ok); }
+    .preview-table-wrap { padding: 20px 32px 26px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    .pii-chip {
+      display: inline-block;
+      background: rgba(29, 91, 255, 0.12);
+      color: #1D4ED8;
+      border: 1px solid rgba(29, 91, 255, 0.25);
+      padding: 1px 5px;
+      font-size: 10.5px;
+      border-radius: 3px;
+    }
+    .report-toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
+    @media (max-width: 1024px) {
+      .report-grid { grid-template-columns: repeat(2, 1fr); }
+      .report-kpi:nth-child(2n) { border-right: none; }
+      .report-kpi { border-bottom: 1px solid var(--line); }
+      .charts-grid { grid-template-columns: 1fr; }
+      .chart-card { border-right: none; border-bottom: 1px solid var(--line); }
+    }
+
     @media (max-width: 1024px) {
       .hero, .jobs-wrap, .api-section { grid-template-columns: 1fr; }
       .hero-copy, .jobs-table-wrap, .api-info { border-right: none; border-bottom: 1px solid var(--line); }
@@ -747,6 +827,7 @@
       </a>
       <nav aria-label="Primary">
         <a href="#pipeline">Pipeline</a>
+        <a href="#analytics">Report</a>
         <a href="#jobs">Jobs</a>
         <a href="#api">API</a>
         <a href="/metrics">Metrics</a>
@@ -909,6 +990,76 @@
             <p>Jobs queue through Redis Streams (<code>XREADGROUP</code> / <code>XAUTOCLAIM</code> / <code>XACK</code>), persist in PostgreSQL, and split clean vs <code>errors.csv</code>.</p>
           </div>
           <div class="stage-spec">SINK: REDIS STREAMS + POSTGRESQL</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Instant Analytics Report (BI View) -->
+    <section id="analytics" class="hidden">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">02 // INSTANT ANALYTICS REPORT</div>
+          <h2 id="repTitle">Visual summary ready.</h2>
+        </div>
+        <div class="report-toolbar">
+          <a class="btn-primary" id="repPdfLink" href="#" target="_blank" rel="noopener">Download PDF Report</a>
+          <a class="btn-secondary" id="repCleanLink" href="#">Clean File</a>
+          <a class="btn-secondary" id="repErrLink" href="#">errors.csv</a>
+        </div>
+      </div>
+
+      <div class="report-grid">
+        <div class="report-kpi">
+          <div class="report-kpi-lbl">Clean Rate</div>
+          <div class="report-kpi-val" id="rkCleanRate" style="color:var(--ok)">—</div>
+          <div class="report-kpi-sub" id="rkCleanSub">0 of 0 rows passed</div>
+        </div>
+        <div class="report-kpi">
+          <div class="report-kpi-lbl" id="rkSumLabel">Total Amount</div>
+          <div class="report-kpi-val" id="rkSum">—</div>
+          <div class="report-kpi-sub" id="rkAvgSub">Avg: —</div>
+        </div>
+        <div class="report-kpi">
+          <div class="report-kpi-lbl">PII Rows Protected</div>
+          <div class="report-kpi-val" id="rkPii" style="color:var(--accent-blue)">—</div>
+          <div class="report-kpi-sub">PAN / Phone / Email / Card</div>
+        </div>
+        <div class="report-kpi">
+          <div class="report-kpi-lbl">Processing Speed</div>
+          <div class="report-kpi-val" id="rkSpeed" style="color:var(--accent)">—</div>
+          <div class="report-kpi-sub" id="rkWallSub">0 ms total</div>
+        </div>
+      </div>
+
+      <div class="charts-grid">
+        <div class="chart-card">
+          <div class="chart-title">Data Quality Breakdown</div>
+          <div class="donut-wrap">
+            <svg id="donutSvg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Clean vs duplicate vs error breakdown"></svg>
+            <div class="donut-legend" id="donutLegend"></div>
+          </div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title" id="catChartTitle">Category Breakdown</div>
+          <div class="bar-list" id="catBars"></div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title">Value Distribution (Histogram)</div>
+          <div class="bar-list" id="histBars"></div>
+        </div>
+      </div>
+
+      <div class="charts-grid" style="grid-template-columns: 0.75fr 1.25fr;">
+        <div class="chart-card">
+          <div class="chart-title">Top Error Reasons</div>
+          <div class="bar-list" id="errBars"></div>
+        </div>
+        <div class="chart-card" style="overflow-x:auto;">
+          <div class="chart-title">Clean Data Preview (First 8 Rows — PII Redacted)</div>
+          <table id="cleanPreviewTable">
+            <thead id="cleanPreviewHead"></thead>
+            <tbody id="cleanPreviewBody"></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -1217,6 +1368,9 @@ curl -OJ ${origin}/v1/jobs/<JOB_ID>/errors`,
         activeStream.close();
         activeStream = null;
         loadJobs(job.id);
+        setTimeout(() => {
+          document.getElementById("analytics").scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 250);
       });
 
       activeStream.addEventListener("failed", (ev) => {
@@ -1247,6 +1401,7 @@ curl -OJ ${origin}/v1/jobs/<JOB_ID>/errors`,
       document.getElementById("qErrLink").href = `/v1/jobs/${job.id}/errors`;
       document.getElementById("qPdfLink").href = `/v1/jobs/${job.id}/report.pdf`;
       qDl.classList.remove("hidden");
+      loadAnalytics(job.id);
 
       qBody.textContent = "Loading errors.csv sample...";
       try {
@@ -1263,6 +1418,186 @@ curl -OJ ${origin}/v1/jobs/<JOB_ID>/errors`,
       } catch (_) {
         qBody.textContent = "Failed to load errors.csv preview.";
       }
+    }
+
+    function fmtCompact(num) {
+      if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(2)}M`;
+      if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`;
+      return Math.round(num).toLocaleString();
+    }
+
+    function renderBarList(el, items, cls = "", showSum = false) {
+      el.replaceChildren();
+      if (!items || !items.length) {
+        const empty = document.createElement("div");
+        empty.style.fontFamily = "var(--font-mono)";
+        empty.style.fontSize = "11.5px";
+        empty.style.color = "var(--ink-muted)";
+        empty.textContent = "No data available for this preset.";
+        el.appendChild(empty);
+        return;
+      }
+      const maxVal = Math.max(...items.map((i) => i.count), 1);
+      for (const item of items) {
+        const row = document.createElement("div");
+        row.className = "bar-row";
+
+        const lbl = document.createElement("span");
+        lbl.textContent = item.label;
+        lbl.style.overflow = "hidden";
+        lbl.style.textOverflow = "ellipsis";
+        lbl.style.whiteSpace = "nowrap";
+        lbl.title = item.label;
+
+        const track = document.createElement("div");
+        track.className = "bar-track";
+        const fill = document.createElement("div");
+        fill.className = `bar-fill ${cls}`;
+        fill.style.width = `${Math.max((item.count / maxVal) * 100, 2)}%`;
+        track.appendChild(fill);
+
+        const val = document.createElement("span");
+        val.textContent = showSum && item.sum != null
+          ? `${item.count.toLocaleString()} · ${fmtCompact(item.sum)}`
+          : item.count.toLocaleString();
+        val.style.fontWeight = "600";
+
+        row.append(lbl, track, val);
+        el.appendChild(row);
+      }
+    }
+
+    function renderDonut(clean, dup, err) {
+      const svg = document.getElementById("donutSvg");
+      const legend = document.getElementById("donutLegend");
+      svg.replaceChildren();
+      legend.replaceChildren();
+
+      const total = Math.max(clean + dup + err, 1);
+      const r = 46;
+      const c = 2 * Math.PI * r;
+      const segments = [
+        { label: "Clean", val: clean, color: "#10B981" },
+        { label: "Duplicates", val: dup, color: "#F59E0B" },
+        { label: "Quarantined", val: err, color: "#EF4444" },
+      ];
+
+      let offset = 0;
+      const NS = "http://www.w3.org/2000/svg";
+      for (const seg of segments) {
+        const len = (seg.val / total) * c;
+        if (len > 0) {
+          const circle = document.createElementNS(NS, "circle");
+          circle.setAttribute("cx", "64");
+          circle.setAttribute("cy", "64");
+          circle.setAttribute("r", String(r));
+          circle.setAttribute("fill", "none");
+          circle.setAttribute("stroke", seg.color);
+          circle.setAttribute("stroke-width", "18");
+          circle.setAttribute("stroke-dasharray", `${len} ${c - len}`);
+          circle.setAttribute("stroke-dashoffset", String(-offset));
+          circle.setAttribute("transform", "rotate(-90 64 64)");
+          svg.appendChild(circle);
+          offset += len;
+        }
+        const row = document.createElement("div");
+        row.className = "leg-row";
+        const sw = document.createElement("span");
+        sw.className = "leg-sw";
+        sw.style.background = seg.color;
+        const txt = document.createElement("span");
+        txt.textContent = `${seg.label}: ${seg.val.toLocaleString()} (${((seg.val / total) * 100).toFixed(1)}%)`;
+        row.append(sw, txt);
+        legend.appendChild(row);
+      }
+
+      const center = document.createElementNS(NS, "text");
+      center.setAttribute("x", "64");
+      center.setAttribute("y", "68");
+      center.setAttribute("text-anchor", "middle");
+      center.setAttribute("font-family", "JetBrains Mono, monospace");
+      center.setAttribute("font-size", "14");
+      center.setAttribute("font-weight", "700");
+      center.setAttribute("fill", "#111317");
+      center.textContent = `${((clean / total) * 100).toFixed(0)}%`;
+      svg.appendChild(center);
+    }
+
+    async function loadAnalytics(jobId) {
+      try {
+        const res = await fetch(`/v1/jobs/${jobId}/analytics`);
+        if (!res.ok) return;
+        const a = await res.json();
+
+        document.getElementById("analytics").classList.remove("hidden");
+        document.getElementById("repTitle").textContent = `${a.pipeline} · ${a.job_id.slice(0, 8)}…`;
+        document.getElementById("repPdfLink").href = `/v1/jobs/${jobId}/report.pdf`;
+        document.getElementById("repCleanLink").href = `/v1/jobs/${jobId}/clean`;
+        document.getElementById("repErrLink").href = `/v1/jobs/${jobId}/errors`;
+
+        const total = Math.max(a.total, 1);
+        document.getElementById("rkCleanRate").textContent = `${((a.clean / total) * 100).toFixed(1)}%`;
+        document.getElementById("rkCleanSub").textContent = `${a.clean.toLocaleString()} of ${a.total.toLocaleString()} rows passed`;
+        document.getElementById("rkPii").textContent = a.pii_redacted_rows.toLocaleString();
+        document.getElementById("rkSpeed").textContent = `${fmtCompact(a.rows_per_sec)}/s`;
+        document.getElementById("rkWallSub").textContent = `${a.wall_ms.toFixed(1)} ms wall time`;
+
+        if (a.numeric_summary) {
+          document.getElementById("rkSumLabel").textContent = `Total ${a.numeric_summary.column}`;
+          document.getElementById("rkSum").textContent = fmtCompact(a.numeric_summary.sum);
+          document.getElementById("rkAvgSub").textContent = `Avg: ${a.numeric_summary.avg.toLocaleString()} · Range: ${a.numeric_summary.min.toFixed(0)}–${a.numeric_summary.max.toFixed(0)}`;
+          renderBarList(document.getElementById("histBars"), a.numeric_summary.buckets, "");
+        } else {
+          document.getElementById("rkSumLabel").textContent = "Duplicates Removed";
+          document.getElementById("rkSum").textContent = a.duplicates.toLocaleString();
+          document.getElementById("rkAvgSub").textContent = `${((a.duplicates / total) * 100).toFixed(1)}% duplicate rate`;
+          renderBarList(document.getElementById("histBars"), [], "");
+        }
+
+        renderDonut(a.clean, a.duplicates, a.invalid);
+        document.getElementById("catChartTitle").textContent = a.category_column
+          ? `Breakdown by ${a.category_column}`
+          : "Category Breakdown";
+        renderBarList(document.getElementById("catBars"), a.categories, "ok", true);
+        renderBarList(document.getElementById("errBars"), a.error_reasons, "err", false);
+
+        const thead = document.getElementById("cleanPreviewHead");
+        const tbody = document.getElementById("cleanPreviewBody");
+        thead.replaceChildren();
+        tbody.replaceChildren();
+        if (a.sample_columns?.length) {
+          const hr = document.createElement("tr");
+          for (const col of a.sample_columns) {
+            const th = document.createElement("th");
+            th.textContent = col;
+            hr.appendChild(th);
+          }
+          thead.appendChild(hr);
+          for (const r of a.sample_rows) {
+            const tr = document.createElement("tr");
+            for (const cell of r) {
+              const td = document.createElement("td");
+              if (cell.includes("[REDACTED_")) {
+                const parts = cell.split(/(\[REDACTED_[A-Z]+\])/g);
+                for (const part of parts) {
+                  if (part.startsWith("[REDACTED_")) {
+                    const chip = document.createElement("span");
+                    chip.className = "pii-chip";
+                    chip.textContent = part;
+                    td.appendChild(chip);
+                  } else if (part) {
+                    td.appendChild(document.createTextNode(part));
+                  }
+                }
+              } else {
+                td.textContent = cell.length > 42 ? `${cell.slice(0, 42)}…` : cell;
+              }
+              tr.appendChild(td);
+            }
+            tbody.appendChild(tr);
+          }
+        }
+      } catch (_) {}
     }
 
     async function loadJobs(autoSelectId = null) {

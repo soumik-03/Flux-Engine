@@ -3,6 +3,9 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
+use serde::Serialize;
+
+use crate::engine::spec::OutputFormat;
 use crate::error::AppError;
 use crate::store::JobRecord;
 
@@ -379,10 +382,278 @@ pub fn generate_job_pdf(job: &JobRecord) -> Result<Vec<u8>, AppError> {
         8.5,
         MARGIN,
         28.0,
-        "Generated automatically by FluxEngine (Rust Streaming CSV Sanitization Engine) — MIT License",
+        "Generated automatically by FluxEngine (Rust Streaming CSV Sanitization Engine) - MIT License",
     );
 
     Ok(assemble_pdf(&d.0))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NamedCount {
+    pub label: String,
+    pub count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sum: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NumericSummary {
+    pub column: String,
+    pub count: u64,
+    pub sum: f64,
+    pub avg: f64,
+    pub min: f64,
+    pub max: f64,
+    pub buckets: Vec<NamedCount>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct JobAnalytics {
+    pub job_id: String,
+    pub pipeline: String,
+    pub total: u64,
+    pub clean: u64,
+    pub duplicates: u64,
+    pub invalid: u64,
+    pub wall_ms: f64,
+    pub rows_per_sec: f64,
+    pub pii_redacted_rows: u64,
+    pub numeric_summary: Option<NumericSummary>,
+    pub category_column: Option<String>,
+    pub categories: Vec<NamedCount>,
+    pub error_reasons: Vec<NamedCount>,
+    pub sample_columns: Vec<String>,
+    pub sample_rows: Vec<Vec<String>>,
+}
+
+const NUMERIC_CANDIDATES: &[&str] = &["amount", "price", "expected_ctc"];
+const CATEGORY_CANDIDATES: &[&str] = &["currency", "company", "status"];
+
+/// Streams a completed job's clean and dead-letter artifacts to compute Power BI-style
+/// executive metrics, category breakdowns, numeric histogram, and preview table rows.
+pub fn compute_job_analytics(job: &JobRecord) -> Result<JobAnalytics, AppError> {
+    let stats = job
+        .stats
+        .as_ref()
+        .ok_or_else(|| AppError::ArtifactNotReady {
+            id: job.id.to_string(),
+            kind: "analytics",
+        })?;
+
+    // 1. Error reasons from errors.csv
+    let mut err_map: HashMap<String, u64> = HashMap::new();
+    if let Ok(file) = File::open(&job.errors_path) {
+        let mut rdr = csv::ReaderBuilder::new()
+            .has_headers(true)
+            .flexible(true)
+            .from_reader(BufReader::with_capacity(64 * 1024, file));
+        let mut rec = csv::StringRecord::new();
+        while let Ok(true) = rdr.read_record(&mut rec) {
+            let reason = rec.get(1).unwrap_or("unknown").to_string();
+            *err_map.entry(reason).or_insert(0) += 1;
+        }
+    }
+    let mut error_reasons: Vec<NamedCount> = err_map
+        .into_iter()
+        .map(|(label, count)| NamedCount {
+            label,
+            count,
+            sum: None,
+        })
+        .collect();
+    error_reasons.sort_by_key(|x| std::cmp::Reverse(x.count));
+    error_reasons.truncate(8);
+
+    // 2. Stream clean artifact (JSONL or CSV)
+    let mut pii_redacted_rows = 0u64;
+    let mut num_col: Option<String> = None;
+    let mut cat_col: Option<String> = None;
+    let mut num_vals: Vec<f64> = Vec::new();
+    let mut num_sum = 0.0f64;
+    let mut num_count = 0u64;
+    let mut num_min = f64::INFINITY;
+    let mut num_max = f64::NEG_INFINITY;
+    let mut cat_map: HashMap<String, (u64, f64)> = HashMap::new();
+    let mut sample_columns: Vec<String> = Vec::new();
+    let mut sample_rows: Vec<Vec<String>> = Vec::new();
+    let sample_cap = 8usize;
+    let hist_cap = 100_000usize;
+
+    let mut visit_row = |pairs: &[(String, String)], raw_line: &str| {
+        if raw_line.contains("[REDACTED_") {
+            pii_redacted_rows += 1;
+        }
+        if sample_columns.is_empty() {
+            sample_columns = pairs.iter().map(|(k, _)| k.clone()).collect();
+            num_col = NUMERIC_CANDIDATES
+                .iter()
+                .find(|c| pairs.iter().any(|(k, _)| k == *c))
+                .map(|s| (*s).to_string());
+            cat_col = CATEGORY_CANDIDATES
+                .iter()
+                .find(|c| pairs.iter().any(|(k, _)| k == *c))
+                .map(|s| (*s).to_string());
+        }
+        if sample_rows.len() < sample_cap {
+            sample_rows.push(pairs.iter().map(|(_, v)| v.clone()).collect());
+        }
+
+        let mut row_num: Option<f64> = None;
+        if let Some(nc) = &num_col {
+            if let Some((_, val_s)) = pairs.iter().find(|(k, _)| k == nc) {
+                if let Ok(v) = val_s.parse::<f64>() {
+                    if v.is_finite() {
+                        row_num = Some(v);
+                        num_sum += v;
+                        num_count += 1;
+                        if v < num_min {
+                            num_min = v;
+                        }
+                        if v > num_max {
+                            num_max = v;
+                        }
+                        if num_vals.len() < hist_cap {
+                            num_vals.push(v);
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(cc) = &cat_col {
+            if let Some((_, cval)) = pairs.iter().find(|(k, _)| k == cc) {
+                if !cval.is_empty() && cat_map.len() < 128 {
+                    let entry = cat_map.entry(cval.clone()).or_insert((0, 0.0));
+                    entry.0 += 1;
+                    entry.1 += row_num.unwrap_or(0.0);
+                }
+            }
+        }
+    };
+
+    if let Ok(file) = File::open(&job.clean_path) {
+        let reader = BufReader::with_capacity(128 * 1024, file);
+        match job.output_format {
+            OutputFormat::Jsonl => {
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Ok(serde_json::Value::Object(map)) =
+                        serde_json::from_str::<serde_json::Value>(&line)
+                    {
+                        let pairs: Vec<(String, String)> = map
+                            .into_iter()
+                            .map(|(k, v)| {
+                                let s = match v {
+                                    serde_json::Value::String(s) => s,
+                                    serde_json::Value::Null => String::new(),
+                                    other => other.to_string(),
+                                };
+                                (k, s)
+                            })
+                            .collect();
+                        visit_row(&pairs, &line);
+                    }
+                }
+            }
+            OutputFormat::Csv => {
+                let mut rdr = csv::ReaderBuilder::new()
+                    .has_headers(true)
+                    .flexible(true)
+                    .from_reader(reader);
+                let headers: Vec<String> = rdr
+                    .headers()
+                    .map(|h| h.iter().map(String::from).collect())
+                    .unwrap_or_default();
+                let mut rec = csv::StringRecord::new();
+                while let Ok(true) = rdr.read_record(&mut rec) {
+                    let pairs: Vec<(String, String)> = headers
+                        .iter()
+                        .enumerate()
+                        .map(|(i, h)| (h.clone(), rec.get(i).unwrap_or("").to_string()))
+                        .collect();
+                    let raw = rec.iter().collect::<Vec<_>>().join(",");
+                    visit_row(&pairs, &raw);
+                }
+            }
+        }
+    }
+
+    let numeric_summary = if let (Some(col), true) = (num_col, num_count > 0) {
+        let span = (num_max - num_min).max(0.0);
+        let bucket_n = 6usize;
+        let mut counts = vec![0u64; bucket_n];
+        for &v in &num_vals {
+            let idx = if span == 0.0 {
+                0
+            } else {
+                (((v - num_min) / span) * (bucket_n as f64)).floor() as usize
+            }
+            .min(bucket_n - 1);
+            counts[idx] += 1;
+        }
+        let step = if span == 0.0 {
+            1.0
+        } else {
+            span / (bucket_n as f64)
+        };
+        let buckets = counts
+            .into_iter()
+            .enumerate()
+            .map(|(i, count)| {
+                let lo = num_min + (i as f64) * step;
+                let hi = lo + step;
+                NamedCount {
+                    label: format!("{:.0}-{:.0}", lo, hi),
+                    count,
+                    sum: None,
+                }
+            })
+            .collect();
+
+        Some(NumericSummary {
+            column: col,
+            count: num_count,
+            sum: (num_sum * 100.0).round() / 100.0,
+            avg: ((num_sum / (num_count as f64)) * 100.0).round() / 100.0,
+            min: num_min,
+            max: num_max,
+            buckets,
+        })
+    } else {
+        None
+    };
+
+    let mut categories: Vec<NamedCount> = cat_map
+        .into_iter()
+        .map(|(label, (count, sum))| NamedCount {
+            label,
+            count,
+            sum: if num_count > 0 {
+                Some((sum * 100.0).round() / 100.0)
+            } else {
+                None
+            },
+        })
+        .collect();
+    categories.sort_by_key(|x| std::cmp::Reverse(x.count));
+    categories.truncate(8);
+
+    Ok(JobAnalytics {
+        job_id: job.id.to_string(),
+        pipeline: job.pipeline.clone(),
+        total: stats.total,
+        clean: stats.clean,
+        duplicates: stats.duplicates,
+        invalid: stats.invalid,
+        wall_ms: stats.wall_ms,
+        rows_per_sec: stats.rows_per_sec,
+        pii_redacted_rows,
+        numeric_summary,
+        category_column: cat_col,
+        categories,
+        error_reasons,
+        sample_columns,
+        sample_rows,
+    })
 }
 
 fn assemble_pdf(content_stream: &str) -> Vec<u8> {
@@ -510,5 +781,14 @@ mod tests {
         assert!(text.contains("invalid_email_account_email"));
         assert!(text.contains("[REDACTED_PAN]"));
         assert!(text.trim_end().ends_with("%%EOF"));
+
+        let analytics = compute_job_analytics(&job).unwrap();
+        assert_eq!(analytics.pii_redacted_rows, 1);
+        assert_eq!(analytics.error_reasons.len(), 1);
+        assert_eq!(
+            analytics.error_reasons[0].label,
+            "invalid_email_account_email"
+        );
+        assert_eq!(analytics.sample_rows.len(), 1);
     }
 }

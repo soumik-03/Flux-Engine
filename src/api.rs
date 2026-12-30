@@ -27,7 +27,7 @@ use crate::engine::spec::{OutputFormat, PipelineSpec};
 use crate::error::AppError;
 use crate::queue::JobQueue;
 use crate::rate_limit::RateLimiter;
-use crate::report::generate_job_pdf;
+use crate::report::{compute_job_analytics, generate_job_pdf};
 use crate::store::{JobRecord, JobResponse, JobStatus, JobStore};
 use crate::telemetry::Metrics;
 use crate::webhook::WebhookSender;
@@ -101,6 +101,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/jobs/{id}/stream", get(stream_job_events))
         .route("/v1/jobs/{id}/clean", get(download_clean))
         .route("/v1/jobs/{id}/errors", get(download_errors))
+        .route("/v1/jobs/{id}/analytics", get(get_job_analytics))
         .route("/v1/jobs/{id}/report.pdf", get(download_report_pdf))
         .merge(jobs_upload)
         .layer(CorsLayer::permissive())
@@ -539,6 +540,27 @@ async fn download_errors(
         format!("errors-{id}.csv"),
     )
     .await
+}
+
+async fn get_job_analytics(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    let job = state
+        .store
+        .get_job(id)
+        .await?
+        .ok_or_else(|| AppError::NotFound { id: id.to_string() })?;
+    if job.status != JobStatus::Completed {
+        return Err(AppError::ArtifactNotReady {
+            id: id.to_string(),
+            kind: "analytics",
+        });
+    }
+    let analytics = tokio::task::spawn_blocking(move || compute_job_analytics(&job))
+        .await
+        .map_err(|e| AppError::Internal(format!("analytics task panicked: {e}")))??;
+    Ok((StatusCode::OK, Json(analytics)))
 }
 
 async fn download_report_pdf(
