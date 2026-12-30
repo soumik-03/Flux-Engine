@@ -10,6 +10,8 @@ use flux_engine::engine::dynamic::{process_with_spec, PipelineRunConfig};
 use flux_engine::engine::spec::{DedupMode, OutputFormat, PipelineSpec, AVAILABLE_PRESETS};
 use flux_engine::engine::{process_csv, RunConfig};
 use flux_engine::error::AppError;
+use flux_engine::queue::{JobQueue, RedisStreamQueue, DEFAULT_GROUP_NAME, DEFAULT_STREAM_KEY};
+use flux_engine::rate_limit::RateLimiter;
 use flux_engine::store::InMemoryJobStore;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -73,7 +75,7 @@ enum Commands {
         output_format: Option<CliOutputFormat>,
     },
 
-    /// Start the Axum HTTP API server with streaming uploads, dry-run preview, and artifact downloads.
+    /// Start the Axum HTTP API server with streaming uploads, SSE progress, and Prometheus /metrics.
     Serve {
         #[arg(long, default_value = "0.0.0.0:8080")]
         bind: SocketAddr,
@@ -83,6 +85,18 @@ enum Commands {
 
         #[arg(long, default_value_t = 4)]
         max_concurrent_jobs: usize,
+
+        /// Optional Redis URL for Redis Streams queue durability (e.g. redis://127.0.0.1:6379).
+        #[arg(long, env = "REDIS_URL")]
+        redis_url: Option<String>,
+
+        /// Optional comma-separated API keys enabling X-API-Key auth & sliding-window rate limiting.
+        #[arg(long, env = "API_KEYS")]
+        api_keys: Option<String>,
+
+        /// Per-API-key requests per minute limit when --api-keys is configured.
+        #[arg(long, default_value_t = 60)]
+        rate_limit_per_min: u32,
     },
 
     /// List built-in vertical pipeline presets.
@@ -133,16 +147,72 @@ fn run_pipeline(
     Ok(())
 }
 
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sig.recv().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    eprintln!("flux-engine shutting down gracefully...");
+}
+
 async fn run_server(
     bind: SocketAddr,
     data_dir: PathBuf,
     max_concurrent_jobs: usize,
+    redis_url: Option<String>,
+    api_keys: Option<String>,
+    rate_limit_per_min: u32,
 ) -> Result<(), AppError> {
     tokio::fs::create_dir_all(&data_dir)
         .await
         .map_err(|e| AppError::io(&data_dir, e))?;
+
+    let queue: Option<Arc<dyn JobQueue>> = match redis_url {
+        Some(url) if !url.trim().is_empty() => {
+            match RedisStreamQueue::connect(&url, DEFAULT_STREAM_KEY, DEFAULT_GROUP_NAME).await {
+                Ok(q) => {
+                    eprintln!("flux-engine connected to Redis Streams at {url}");
+                    Some(Arc::new(q))
+                }
+                Err(err) => {
+                    eprintln!(
+                        "flux-engine warning: Redis unavailable ({err}); continuing fail-open with local worker pool"
+                    );
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+
+    let rate_limiter = match api_keys {
+        Some(raw) if !raw.trim().is_empty() => {
+            let keys: Vec<String> = raw.split(',').map(|s| s.trim().to_string()).collect();
+            RateLimiter::with_keys(keys, rate_limit_per_min)
+        }
+        _ => RateLimiter::disabled(),
+    };
+
     let store = Arc::new(InMemoryJobStore::new());
-    let state = AppState::new(store, data_dir, max_concurrent_jobs);
+    let state = AppState::new(store, data_dir, max_concurrent_jobs)
+        .with_rate_limiter(rate_limiter)
+        .with_queue(queue);
     let app = build_router(state);
 
     let listener = tokio::net::TcpListener::bind(bind)
@@ -151,9 +221,7 @@ async fn run_server(
     eprintln!("flux-engine listening on http://{bind}");
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
+        .with_graceful_shutdown(shutdown_signal())
         .await
         .map_err(|e| AppError::Internal(format!("server error: {e}")))
 }
@@ -172,10 +240,20 @@ fn main() -> ExitCode {
             bind,
             data_dir,
             max_concurrent_jobs,
+            redis_url,
+            api_keys,
+            rate_limit_per_min,
         } => {
             let rt = tokio::runtime::Runtime::new();
             match rt {
-                Ok(runtime) => runtime.block_on(run_server(bind, data_dir, max_concurrent_jobs)),
+                Ok(runtime) => runtime.block_on(run_server(
+                    bind,
+                    data_dir,
+                    max_concurrent_jobs,
+                    redis_url,
+                    api_keys,
+                    rate_limit_per_min,
+                )),
                 Err(e) => Err(AppError::Internal(format!("failed to start runtime: {e}"))),
             }
         }

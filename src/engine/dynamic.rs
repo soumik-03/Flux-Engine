@@ -31,6 +31,15 @@ pub struct PipelineRunConfig {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct JobProgress {
+    pub total: u64,
+    pub clean: u64,
+    pub duplicates: u64,
+    pub invalid: u64,
+    pub rows_per_sec: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct PipelineStats {
     pub engine: &'static str,
     pub pipeline: String,
@@ -213,6 +222,19 @@ fn value_to_csv_cell(v: &Value) -> String {
 /// Streams `config.input` using a declarative `PipelineSpec`, writing clean records
 /// as JSONL or CSV (with optional RAG chunk expansion) and quarantining invalid rows.
 pub fn process_with_spec(config: &PipelineRunConfig) -> Result<PipelineStats, AppError> {
+    process_with_spec_with_progress(config, 0, |_| {})
+}
+
+/// Same as `process_with_spec`, additionally invoking `on_progress` every `emit_every` rows
+/// (when `emit_every > 0`) for live SSE monitoring.
+pub fn process_with_spec_with_progress<F>(
+    config: &PipelineRunConfig,
+    emit_every: u64,
+    mut on_progress: F,
+) -> Result<PipelineStats, AppError>
+where
+    F: FnMut(JobProgress),
+{
     let start = Instant::now();
     config.spec.validate()?;
 
@@ -411,6 +433,21 @@ pub fn process_with_spec(config: &PipelineRunConfig) -> Result<PipelineStats, Ap
                 row_number,
             )?;
             chunks_emitted += 1;
+        }
+        if emit_every > 0 && total.is_multiple_of(emit_every) {
+            let elapsed = start.elapsed().as_secs_f64();
+            let rps = if elapsed > 0.0 {
+                (total as f64) / elapsed
+            } else {
+                0.0
+            };
+            on_progress(JobProgress {
+                total,
+                clean,
+                duplicates,
+                invalid,
+                rows_per_sec: rps,
+            });
         }
     }
 

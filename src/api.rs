@@ -1,32 +1,58 @@
+use std::collections::HashMap;
+use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
+use futures_util::stream::{self, Stream};
+use futures_util::StreamExt as _;
+use serde::Serialize;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
-use tokio::sync::Semaphore;
+use tokio::sync::{broadcast, RwLock, Semaphore};
+use tokio_stream::wrappers::BroadcastStream;
 use tokio_util::io::ReaderStream;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
-use crate::engine::dynamic::{preview_csv, process_with_spec, PipelineRunConfig};
+use crate::engine::dynamic::{
+    preview_csv, process_with_spec_with_progress, JobProgress, PipelineRunConfig, PipelineStats,
+};
 use crate::engine::spec::{OutputFormat, PipelineSpec};
 use crate::error::AppError;
+use crate::queue::JobQueue;
+use crate::rate_limit::RateLimiter;
 use crate::store::{JobRecord, JobResponse, JobStatus, JobStore};
+use crate::telemetry::Metrics;
 
 const PREVIEW_MAX_ROWS: u64 = 100;
+const PROGRESS_EMIT_INTERVAL: u64 = 10_000;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum JobEvent {
+    Progress(JobProgress),
+    Completed { stats: PipelineStats },
+    Failed { error: String },
+}
 
 #[derive(Clone)]
 pub struct AppState {
     pub store: Arc<dyn JobStore>,
     pub data_dir: PathBuf,
     pub worker_permits: Arc<Semaphore>,
+    pub metrics: Metrics,
+    pub rate_limiter: RateLimiter,
+    pub queue: Option<Arc<dyn JobQueue>>,
+    pub progress_channels: Arc<RwLock<HashMap<Uuid, broadcast::Sender<JobEvent>>>>,
 }
 
 impl AppState {
@@ -35,7 +61,21 @@ impl AppState {
             store,
             data_dir,
             worker_permits: Arc::new(Semaphore::new(max_concurrent_jobs.max(1))),
+            metrics: Metrics::new(),
+            rate_limiter: RateLimiter::disabled(),
+            queue: None,
+            progress_channels: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    pub fn with_rate_limiter(mut self, rate_limiter: RateLimiter) -> Self {
+        self.rate_limiter = rate_limiter;
+        self
+    }
+
+    pub fn with_queue(mut self, queue: Option<Arc<dyn JobQueue>>) -> Self {
+        self.queue = queue;
+        self
     }
 }
 
@@ -46,8 +86,10 @@ pub fn build_router(state: AppState) -> Router {
 
     Router::new()
         .route("/healthz", get(healthz))
+        .route("/metrics", get(prometheus_metrics))
         .route("/v1/jobs/preview", post(preview_job))
         .route("/v1/jobs/{id}", get(get_job))
+        .route("/v1/jobs/{id}/stream", get(stream_job_events))
         .route("/v1/jobs/{id}/clean", get(download_clean))
         .route("/v1/jobs/{id}/errors", get(download_errors))
         .merge(jobs_upload)
@@ -57,6 +99,51 @@ pub fn build_router(state: AppState) -> Router {
 
 async fn healthz() -> impl IntoResponse {
     (StatusCode::OK, Json(json!({ "status": "ok" })))
+}
+
+async fn prometheus_metrics(State(state): State<AppState>) -> impl IntoResponse {
+    let body = state.metrics.render_prometheus();
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        body,
+    )
+}
+
+async fn enforce_rate_limit(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<u32>, AppError> {
+    if !state.rate_limiter.is_enabled() {
+        return Ok(None);
+    }
+    let key = headers
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or_default();
+    if key.is_empty() || !state.rate_limiter.is_valid_key(key) {
+        return Err(AppError::Unauthorized);
+    }
+    let decision = state.rate_limiter.check(key).await;
+    if !decision.allowed {
+        state.metrics.inc_rate_limit_reject();
+        return Err(AppError::RateLimited {
+            retry_after_secs: decision.retry_after_secs,
+        });
+    }
+    Ok(Some(decision.remaining))
+}
+
+fn attach_remaining_header(resp: &mut Response, remaining: Option<u32>) {
+    if let Some(rem) = remaining {
+        if let Ok(val) = HeaderValue::from_str(&rem.to_string()) {
+            resp.headers_mut().insert("x-ratelimit-remaining", val);
+        }
+    }
 }
 
 struct ParsedUpload {
@@ -153,8 +240,10 @@ async fn parse_multipart_to_disk(
 
 async fn preview_job(
     State(state): State<AppState>,
+    headers: HeaderMap,
     multipart: Multipart,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<Response, AppError> {
+    let remaining = enforce_rate_limit(&state, &headers).await?;
     let tmp_dir = state.data_dir.join(format!("preview-{}", Uuid::new_v4()));
     let tmp_file = tmp_dir.join("input.csv");
 
@@ -174,7 +263,9 @@ async fn preview_job(
             .map_err(|e| AppError::Internal(format!("preview task panicked: {e}")))?;
 
     let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
-    Ok((StatusCode::OK, Json(result?)))
+    let mut resp = (StatusCode::OK, Json(result?)).into_response();
+    attach_remaining_header(&mut resp, remaining);
+    Ok(resp)
 }
 
 async fn create_job(
@@ -182,6 +273,7 @@ async fn create_job(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Result<Response, AppError> {
+    let remaining = enforce_rate_limit(&state, &headers).await?;
     let idempotency_key = headers
         .get("idempotency-key")
         .and_then(|v| v.to_str().ok())
@@ -191,7 +283,9 @@ async fn create_job(
 
     if let Some(key) = &idempotency_key {
         if let Some(existing) = state.store.get_by_idempotency_key(key).await? {
-            return Ok((StatusCode::OK, Json(JobResponse::from(existing))).into_response());
+            let mut resp = (StatusCode::OK, Json(JobResponse::from(existing))).into_response();
+            attach_remaining_header(&mut resp, remaining);
+            return Ok(resp);
         }
     }
 
@@ -232,24 +326,46 @@ async fn create_job(
 
     let stored = state.store.create_job(record).await?;
     if stored.id != job_id {
-        // Concurrent request with the same Idempotency-Key won the race; clean up our upload.
         let _ = tokio::fs::remove_dir_all(&job_dir).await;
-        return Ok((StatusCode::OK, Json(JobResponse::from(stored))).into_response());
+        let mut resp = (StatusCode::OK, Json(JobResponse::from(stored))).into_response();
+        attach_remaining_header(&mut resp, remaining);
+        return Ok(resp);
     }
+
+    state.metrics.inc_queued();
+
+    // Optionally publish durable enqueue entry to Redis Streams (fail-open if Redis errors).
+    if let Some(q) = &state.queue {
+        if let Err(err) = q.enqueue(job_id).await {
+            eprintln!("flux-engine warning: redis stream enqueue failed for {job_id}: {err}");
+        }
+    }
+
+    let (tx, _rx) = broadcast::channel(64);
+    state
+        .progress_channels
+        .write()
+        .await
+        .insert(job_id, tx.clone());
 
     let store = Arc::clone(&state.store);
     let permits = Arc::clone(&state.worker_permits);
+    let metrics = state.metrics.clone();
+    let channels = Arc::clone(&state.progress_channels);
     let spec = parsed.spec;
     let input_for_worker = parsed.file_path;
 
     tokio::spawn(async move {
         let Ok(_permit) = permits.acquire().await else {
-            let _ = store
-                .mark_failed(job_id, "worker semaphore closed".to_string())
-                .await;
+            metrics.inc_failed();
+            let msg = "worker semaphore closed".to_string();
+            let _ = store.mark_failed(job_id, msg.clone()).await;
+            let _ = tx.send(JobEvent::Failed { error: msg });
+            channels.write().await.remove(&job_id);
             return;
         };
 
+        metrics.inc_in_flight();
         let _ = store.mark_running(job_id).await;
         let run_cfg = PipelineRunConfig {
             input: input_for_worker,
@@ -258,23 +374,43 @@ async fn create_job(
             spec,
         };
 
-        let join_res = tokio::task::spawn_blocking(move || process_with_spec(&run_cfg)).await;
+        let tx_progress = tx.clone();
+        let join_res = tokio::task::spawn_blocking(move || {
+            process_with_spec_with_progress(&run_cfg, PROGRESS_EMIT_INTERVAL, |prog| {
+                let _ = tx_progress.send(JobEvent::Progress(prog));
+            })
+        })
+        .await;
+
+        metrics.dec_in_flight();
         match join_res {
             Ok(Ok(stats)) => {
-                let _ = store.mark_completed(job_id, stats).await;
+                metrics.record_completed(&stats);
+                let _ = store.mark_completed(job_id, stats.clone()).await;
+                let _ = tx.send(JobEvent::Completed { stats });
             }
             Ok(Err(err)) => {
-                let _ = store.mark_failed(job_id, err.to_string()).await;
+                metrics.inc_failed();
+                let msg = err.to_string();
+                let _ = store.mark_failed(job_id, msg.clone()).await;
+                let _ = tx.send(JobEvent::Failed { error: msg });
             }
             Err(join_err) => {
-                let _ = store
-                    .mark_failed(job_id, format!("worker task panicked: {join_err}"))
-                    .await;
+                metrics.inc_failed();
+                let msg = format!("worker task panicked: {join_err}");
+                let _ = store.mark_failed(job_id, msg.clone()).await;
+                let _ = tx.send(JobEvent::Failed { error: msg });
             }
         }
+
+        // Retain channel briefly so late SSE subscribers still catch the terminal event.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        channels.write().await.remove(&job_id);
     });
 
-    Ok((StatusCode::ACCEPTED, Json(JobResponse::from(stored))).into_response())
+    let mut resp = (StatusCode::ACCEPTED, Json(JobResponse::from(stored))).into_response();
+    attach_remaining_header(&mut resp, remaining);
+    Ok(resp)
 }
 
 async fn get_job(
@@ -287,6 +423,61 @@ async fn get_job(
         .await?
         .ok_or_else(|| AppError::NotFound { id: id.to_string() })?;
     Ok((StatusCode::OK, Json(JobResponse::from(job))))
+}
+
+fn event_to_sse(ev: JobEvent) -> Result<Event, Infallible> {
+    let event_name = match &ev {
+        JobEvent::Progress(_) => "progress",
+        JobEvent::Completed { .. } => "completed",
+        JobEvent::Failed { .. } => "failed",
+    };
+    let data = serde_json::to_string(&ev).unwrap_or_else(|_| "{}".to_string());
+    Ok(Event::default().event(event_name).data(data))
+}
+
+async fn stream_job_events(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, AppError> {
+    let job = state
+        .store
+        .get_job(id)
+        .await?
+        .ok_or_else(|| AppError::NotFound { id: id.to_string() })?;
+
+    // If job already reached a terminal state, send it immediately and close stream cleanly.
+    if job.status == JobStatus::Completed {
+        let terminal = job.stats.map(|stats| JobEvent::Completed { stats });
+        let events: Vec<Result<Event, Infallible>> =
+            terminal.into_iter().map(event_to_sse).collect();
+        let s = stream::iter(events).boxed();
+        return Ok(Sse::new(s).keep_alive(KeepAlive::default()));
+    }
+    if job.status == JobStatus::Failed {
+        let terminal = JobEvent::Failed {
+            error: job
+                .error_message
+                .unwrap_or_else(|| "job failed".to_string()),
+        };
+        let s = stream::iter(vec![event_to_sse(terminal)]).boxed();
+        return Ok(Sse::new(s).keep_alive(KeepAlive::default()));
+    }
+
+    let maybe_rx = state
+        .progress_channels
+        .read()
+        .await
+        .get(&id)
+        .map(broadcast::Sender::subscribe);
+
+    let s = match maybe_rx {
+        Some(rx) => BroadcastStream::new(rx)
+            .filter_map(|msg| std::future::ready(msg.ok().map(event_to_sse)))
+            .boxed(),
+        None => stream::empty().boxed(),
+    };
+
+    Ok(Sse::new(s).keep_alive(KeepAlive::default()))
 }
 
 async fn stream_artifact(

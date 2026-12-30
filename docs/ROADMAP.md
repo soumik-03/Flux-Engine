@@ -30,10 +30,10 @@ Build in two clear milestones:
   - [x] `GET /v1/jobs/{id}/clean` & `GET /v1/jobs/{id}/errors` — streaming file downloads via `ReaderStream`.
 
 ## Week 4: Redis Streams Queue, Worker Pool & Live SSE
-- [ ] Implement `RedisStreamQueue` using `XADD`, `XREADGROUP`, `XACK`, and stale-job recovery (`XAUTOCLAIM`).
-- [ ] Bounded Tokio worker pool (`Semaphore`, `spawn_blocking`, graceful `SIGTERM` drain).
-- [ ] Emit progress every 10,000 rows via Redis Pub/Sub -> `GET /v1/jobs/{id}/stream` (SSE).
-- [ ] Per-API-key rate limiting + Prometheus `/metrics` (`flux_jobs_total`, `flux_rows_processed_total`, `flux_job_duration_seconds`).
+- [x] Implement `RedisStreamQueue` using `XGROUP CREATE ... MKSTREAM`, `XADD`, `XREADGROUP`, `XACK`, and stale-job recovery (`XAUTOCLAIM`) — fail-open when `--redis-url` is unset or unreachable.
+- [x] Bounded Tokio worker pool (`Semaphore`, `spawn_blocking`, graceful `SIGTERM` / `Ctrl-C` shutdown).
+- [x] Emit progress updates every 10,000 rows via in-process broadcast channels -> `GET /v1/jobs/{id}/stream` (Server-Sent Events, with immediate terminal event replay for late subscribers).
+- [x] Optional per-API-key auth & sliding-window rate limiting (`--api-keys`, `X-API-Key`, `X-RateLimit-Remaining`, `Retry-After`, `429`) + Prometheus `/metrics` (`flux_jobs_total`, `flux_jobs_in_flight`, `flux_rows_processed_total`, `flux_rows_by_outcome_total`, `flux_job_duration_seconds`, `flux_rate_limit_rejects_total`).
 
 ## Week 5: Webhooks, Mini Dashboard & Client Snippets
 - [ ] Implement HMAC-SHA256 signed completion webhooks (`X-Flux-Signature`) with exponential backoff retries.

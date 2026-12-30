@@ -2,7 +2,7 @@
 
 High-throughput, low-memory streaming CSV cleaning & dead-letter quarantine engine in Rust — built to replace slow, RAM-heavy Python/Node.js background workers for messy partner/customer data onboarding.
 
-## Current Status: Milestone A Complete (Weeks 1–3)
+## Current Status: Weeks 1–4 Complete (Engine + Presets + REST API + Live SSE + Prometheus + Redis Streams)
 
 - **Streaming CSV engine (`src/engine/`)**: `BufReader` + reusable `csv::ByteRecord` + `BufWriter` (constant-memory file I/O)
 - **Two dedup modes**:
@@ -11,12 +11,12 @@ High-throughput, low-memory streaming CSV cleaning & dead-letter quarantine engi
 - **Declarative `PipelineSpec` JSON rules** (`--spec <path.json>`) + **4 built-in presets** (`ecommerce_catalog`, `fintech_ledger`, `hr_candidates`, `ai_rag_prep`)
 - **Transforms & AI/RAG prep**: `trim`, `lowercase`, `uppercase`, `strip_html`, `iso_date`, `pii_redact` (email, Luhn-checked credit card, phone, Indian PAN/Aadhaar), sliding-window `chunk_text`
 - **Axum REST API (`flux-engine serve`)**:
-  - `GET /healthz`
+  - `GET /healthz` & `GET /metrics` (Prometheus exposition format)
   - `POST /v1/jobs/preview` — synchronous dry-run on first 100 rows
-  - `POST /v1/jobs` — streams multipart upload directly to disk (no full-body buffering) + `Idempotency-Key` deduplication + bounded `spawn_blocking` worker semaphore (`202 Accepted` / `200 OK` on retry)
-  - `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/clean`, `GET /v1/jobs/{id}/errors` (streaming downloads via `ReaderStream`)
-- **Storage schema & Compose**: `JobStore` trait (`InMemoryJobStore`), `migrations/001_init.sql`, and `docker-compose.yml` (Postgres 16 + Redis 7)
-- Zero `.unwrap()` / `.expect()` in `src/`; strict `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (**16/16 passing**)
+  - `POST /v1/jobs` — streams multipart upload directly to disk + `Idempotency-Key` + bounded `spawn_blocking` worker pool (`SIGTERM` graceful shutdown)
+  - `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/stream` (live SSE progress every 10,000 rows), `/clean`, `/errors` (streaming downloads)
+- **Ops & Durability**: Optional `RedisStreamQueue` (`XADD`/`XREADGROUP`/`XACK`/`XAUTOCLAIM`, fail-open when unset), optional `--api-keys` sliding-window rate limiter (`401`/`429` + `X-RateLimit-Remaining` + `Retry-After`), `migrations/001_init.sql`, `docker-compose.yml`
+- Zero `.unwrap()` / `.expect()` in `src/`; strict `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (**18/18 passing**)
 - Full roadmap in [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ### HTTP API Quickstart

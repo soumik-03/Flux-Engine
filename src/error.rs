@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::json;
@@ -56,6 +56,12 @@ pub enum AppError {
     #[error("Bad request: {0}")]
     BadRequest(String),
 
+    #[error("Unauthorized: missing or invalid API key")]
+    Unauthorized,
+
+    #[error("Rate limit exceeded; retry after {retry_after_secs}s")]
+    RateLimited { retry_after_secs: u64 },
+
     #[error("Job '{id}' not found")]
     NotFound { id: String },
 
@@ -85,6 +91,8 @@ impl AppError {
             | Self::BadRequest(_)
             | Self::Json(_)
             | Self::Csv { .. } => StatusCode::BAD_REQUEST,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::RateLimited { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound { .. } => StatusCode::NOT_FOUND,
             Self::ArtifactNotReady { .. } => StatusCode::CONFLICT,
             Self::Io { .. } | Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -95,12 +103,22 @@ impl AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let status = self.status_code();
+        let retry_after = match &self {
+            Self::RateLimited { retry_after_secs } => Some(*retry_after_secs),
+            _ => None,
+        };
         let body = Json(json!({
             "error": {
                 "code": status.as_u16(),
                 "message": self.to_string()
             }
         }));
-        (status, body).into_response()
+        let mut resp = (status, body).into_response();
+        if let Some(secs) = retry_after {
+            if let Ok(val) = HeaderValue::from_str(&secs.to_string()) {
+                resp.headers_mut().insert(header::RETRY_AFTER, val);
+            }
+        }
+        resp
     }
 }
