@@ -458,6 +458,42 @@
     .sim-dl.ok { color: #34D399; border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.1); }
     .sim-dl.err { color: #F87171; border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.1); }
 
+    .dry-banner {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.5;
+      border: 1px solid rgba(16,185,129,0.55);
+      background: rgba(16,185,129,0.12);
+      color: #D1FAE5;
+    }
+    .dry-banner.warn {
+      border-color: rgba(245,158,11,0.6);
+      background: rgba(245,158,11,0.12);
+      color: #FEF3C7;
+    }
+    .dry-banner.err {
+      border-color: rgba(239,68,68,0.6);
+      background: rgba(239,68,68,0.14);
+      color: #FEE2E2;
+    }
+    .dry-banner b { display: block; font-size: 11.5px; margin-bottom: 2px; }
+    .dry-close {
+      background: transparent;
+      border: none;
+      color: inherit;
+      opacity: 0.75;
+      cursor: pointer;
+      font-size: 15px;
+      line-height: 1;
+      padding: 0 2px;
+    }
+    .dry-close:hover { opacity: 1; }
+
     /* ---------- Metrics Ribbon ---------- */
     .metrics-grid {
       display: grid;
@@ -890,6 +926,14 @@
           <button class="sim-run-btn" type="button" id="runBtn" disabled>Run Streaming Job →</button>
         </div>
 
+        <div id="dryBanner" class="dry-banner hidden" role="status" aria-live="polite">
+          <div>
+            <b id="dryBannerTitle"></b>
+            <span id="dryBannerSub"></span>
+          </div>
+          <button id="dryBannerClose" class="dry-close" type="button" aria-label="Dismiss dry-run notice">×</button>
+        </div>
+
         <div class="sim-stream-box" id="sim-log"></div>
 
         <div class="sim-counters">
@@ -1269,6 +1313,7 @@ curl -OJ ${origin}/v1/jobs/<JOB_ID>/errors`,
 
     function setFile(file) {
       selectedFile = file;
+      dryBanner.classList.add("hidden");
       if (file) {
         const kb = file.size / 1024;
         const sizeStr = kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
@@ -1298,35 +1343,71 @@ curl -OJ ${origin}/v1/jobs/<JOB_ID>/errors`,
       if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
     });
 
+    const dryBanner = document.getElementById("dryBanner");
+    const dryBannerTitle = document.getElementById("dryBannerTitle");
+    const dryBannerSub = document.getElementById("dryBannerSub");
+    document.getElementById("dryBannerClose").addEventListener("click", () => {
+      dryBanner.classList.add("hidden");
+    });
+
+    function showDryBanner(kind, title, sub) {
+      dryBanner.className = `dry-banner${kind ? " " + kind : ""}`;
+      dryBannerTitle.textContent = title;
+      dryBannerSub.textContent = sub;
+      dryBanner.classList.remove("hidden");
+    }
+
     previewBtn.addEventListener("click", async () => {
       if (!selectedFile) return;
       dlRow.classList.add("hidden");
+      previewBtn.disabled = true;
+      previewBtn.textContent = "Checking 100 rows…";
+      showDryBanner("warn", "◔ Running dry-run preview…", `Sampling first 100 rows of ${selectedFile.name}`);
+
+      const t0 = performance.now();
       const fd = new FormData();
       fd.append("preset", selectedPreset);
       fd.append("file", selectedFile);
       pushLog("PREVIEW", "badge-info", `Dry-run validating first 100 rows of ${selectedFile.name}`, "SYNC");
 
-      const res = await fetch("/v1/jobs/preview", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) {
-        pushLog("ERROR", "badge-quarantine", data?.error?.message || "Preview failed", `${res.status}`);
-        return;
-      }
-      setCounters(data.sampled_rows, data.clean_count, data.duplicate_count, data.invalid_count);
-      pushLog(
-        "PREVIEW OK",
-        "badge-ok",
-        `Sampled ${data.sampled_rows} rows: ${data.clean_count} clean, ${data.duplicate_count} dup, ${data.invalid_count} err`,
-        "100 MAX"
-      );
-      if (data.sample_errors?.length) {
-        const firstErr = data.sample_errors[0];
-        pushLog("SAMPLE ERR", "badge-quarantine", `row ${firstErr.row_number}: ${firstErr.error_reason}`, "PREVIEW");
+      try {
+        const res = await fetch("/v1/jobs/preview", { method: "POST", body: fd });
+        const data = await res.json();
+        const ms = (performance.now() - t0).toFixed(0);
+        if (!res.ok) {
+          const msg = data?.error?.message || "Preview failed";
+          showDryBanner("err", "✕ Dry-run failed", `${msg} (HTTP ${res.status})`);
+          pushLog("ERROR", "badge-quarantine", msg, `${res.status}`);
+          return;
+        }
+        setCounters(data.sampled_rows, data.clean_count, data.duplicate_count, data.invalid_count);
+        const bannerKind = data.invalid_count > 0 ? "warn" : "";
+        showDryBanner(
+          bannerKind,
+          `✓ Dry-run complete in ${ms} ms — ${data.sampled_rows} rows checked`,
+          `${data.clean_count} clean · ${data.duplicate_count} dup · ${data.invalid_count} errors. Nothing was saved — click "Run Streaming Job →" to process the full file.`
+        );
+        pushLog(
+          "PREVIEW OK",
+          "badge-ok",
+          `Sampled ${data.sampled_rows} rows: ${data.clean_count} clean, ${data.duplicate_count} dup, ${data.invalid_count} err`,
+          `${ms}ms`
+        );
+        if (data.sample_errors?.length) {
+          const firstErr = data.sample_errors[0];
+          pushLog("SAMPLE ERR", "badge-quarantine", `row ${firstErr.row_number}: ${firstErr.error_reason}`, "PREVIEW");
+        }
+      } catch (err) {
+        showDryBanner("err", "✕ Dry-run failed", String(err));
+      } finally {
+        previewBtn.disabled = !selectedFile;
+        previewBtn.textContent = "Dry-Run Preview (100)";
       }
     });
 
     runBtn.addEventListener("click", async () => {
       if (!selectedFile) return;
+      dryBanner.classList.add("hidden");
       if (activeStream) { activeStream.close(); activeStream = null; }
       dlRow.classList.add("hidden");
       demoCounts = { total: 0, clean: 0, dedup: 0, err: 0 };
