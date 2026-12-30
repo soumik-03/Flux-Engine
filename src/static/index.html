@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FluxEngine — Live CSV Onboarding &amp; Quarantine Monitor</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --border: #243045;
+      --text: #e6edf7;
+      --muted: #8ea0ba;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f4f6fa;
+        --panel: #ffffff;
+        --border: #d8e0ec;
+        --text: #0f172a;
+        --muted: #475569;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main { max-width: 920px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+    header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.5rem; }
+    h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
+    .subtitle { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.92rem; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .dropzone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 1.75rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .dropzone.drag { border-color: var(--accent); }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; align-items: center; }
+    select, button {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      padding: 0.55rem 0.9rem;
+      background: var(--bg);
+      color: var(--text);
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button.secondary { cursor: pointer; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+    .stat {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.75rem;
+      background: var(--bg);
+    }
+    .stat-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-value { font-size: 1.35rem; font-weight: 700; margin-top: 0.2rem; font-variant-numeric: tabular-nums; }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .err { color: var(--err); }
+    pre {
+      margin: 0.75rem 0 0;
+      padding: 0.85rem;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-size: 0.8rem;
+      max-height: 280px;
+    }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+    a.btn {
+      display: inline-block;
+      padding: 0.5rem 0.9rem;
+      border-radius: 8px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.9rem;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--bg);
+    }
+    a.btn.ok { border-color: var(--ok); color: var(--ok); }
+    a.btn.err { border-color: var(--err); color: var(--err); }
+    .hidden { display: none; }
+    .badge { font-size: 0.8rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>FluxEngine</h1>
+        <p class="subtitle">Streaming Rust CSV cleaner · PII redaction · RAG chunking · Dead-letter quarantine</p>
+      </div>
+      <a class="badge" href="/metrics">/metrics</a>
+    </header>
+
+    <section class="card">
+      <div id="dropzone" class="dropzone" role="button" tabindex="0">
+        <p id="fileLabel" style="margin:0;">Drop a CSV file here or click to choose</p>
+        <input id="fileInput" type="file" accept=".csv,text/csv" class="hidden" />
+      </div>
+      <div class="controls">
+        <label for="preset">Preset</label>
+        <select id="preset">
+          <option value="ecommerce_catalog">ecommerce_catalog</option>
+          <option value="fintech_ledger">fintech_ledger</option>
+          <option value="hr_candidates">hr_candidates</option>
+          <option value="ai_rag_prep">ai_rag_prep</option>
+        </select>
+        <button id="previewBtn" class="secondary" disabled>Dry-Run Preview (100 rows)</button>
+        <button id="runBtn" class="primary" disabled>Run Streaming Job</button>
+      </div>
+    </section>
+
+    <section id="statusCard" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong id="statusTitle">Status: queued</strong>
+        <span id="jobIdLabel" class="badge"></span>
+      </div>
+      <div class="grid">
+        <div class="stat"><div class="stat-label">Total Rows</div><div id="sTotal" class="stat-value">0</div></div>
+        <div class="stat"><div class="stat-label">Clean</div><div id="sClean" class="stat-value ok">0</div></div>
+        <div class="stat"><div class="stat-label">Duplicates</div><div id="sDup" class="stat-value warn">0</div></div>
+        <div class="stat"><div class="stat-label">Invalid</div><div id="sInv" class="stat-value err">0</div></div>
+        <div class="stat"><div class="stat-label">Throughput</div><div id="sRps" class="stat-value">0/s</div></div>
+      </div>
+      <div id="downloadRow" class="actions hidden">
+        <a id="cleanLink" class="btn ok" href="#">Download Clean Output</a>
+        <a id="errLink" class="btn err" href="#">Download Dead-Letter errors.csv</a>
+      </div>
+      <pre id="rawOutput" class="hidden"></pre>
+    </section>
+  </main>
+
+  <script>
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const fileLabel = document.getElementById("fileLabel");
+    const presetSel = document.getElementById("preset");
+    const previewBtn = document.getElementById("previewBtn");
+    const runBtn = document.getElementById("runBtn");
+    const statusCard = document.getElementById("statusCard");
+    const statusTitle = document.getElementById("statusTitle");
+    const jobIdLabel = document.getElementById("jobIdLabel");
+    const downloadRow = document.getElementById("downloadRow");
+    const cleanLink = document.getElementById("cleanLink");
+    const errLink = document.getElementById("errLink");
+    const rawOutput = document.getElementById("rawOutput");
+
+    let selectedFile = null;
+    let activeStream = null;
+
+    function setFile(file) {
+      selectedFile = file;
+      fileLabel.textContent = file ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)` : "Drop a CSV file here or click to choose";
+      previewBtn.disabled = !file;
+      runBtn.disabled = !file;
+    }
+
+    function updateStats({ total = 0, clean = 0, duplicates = 0, invalid = 0, rows_per_sec = 0 }) {
+      document.getElementById("sTotal").textContent = total.toLocaleString();
+      document.getElementById("sClean").textContent = clean.toLocaleString();
+      document.getElementById("sDup").textContent = duplicates.toLocaleString();
+      document.getElementById("sInv").textContent = invalid.toLocaleString();
+      document.getElementById("sRps").textContent = `${Math.round(rows_per_sec).toLocaleString()}/s`;
+    }
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") fileInput.click(); });
+    fileInput.addEventListener("change", () => setFile(fileInput.files[0] || null));
+    dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("drag");
+      if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+    });
+
+    previewBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      const fd = new FormData();
+      fd.append("preset", presetSel.value);
+      fd.append("file", selectedFile);
+      statusCard.classList.remove("hidden");
+      downloadRow.classList.add("hidden");
+      statusTitle.textContent = "Previewing first 100 rows...";
+      const res = await fetch("/v1/jobs/preview", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        statusTitle.textContent = "Preview failed";
+        rawOutput.textContent = JSON.stringify(data, null, 2);
+        rawOutput.classList.remove("hidden");
+        return;
+      }
+      statusTitle.textContent = `Preview complete (${data.sampled_rows} sampled)`;
+      updateStats({
+        total: data.sampled_rows,
+        clean: data.clean_count,
+        duplicates: data.duplicate_count,
+        invalid: data.invalid_count,
+        rows_per_sec: 0,
+      });
+      rawOutput.textContent = JSON.stringify(data, null, 2);
+      rawOutput.classList.remove("hidden");
+    });
+
+    runBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      if (activeStream) { activeStream.close(); activeStream = null; }
+      const fd = new FormData();
+      fd.append("preset", presetSel.value);
+      fd.append("file", selectedFile);
+      statusCard.classList.remove("hidden");
+      downloadRow.classList.add("hidden");
+      rawOutput.classList.add("hidden");
+      statusTitle.textContent = "Uploading stream...";
+
+      const res = await fetch("/v1/jobs", { method: "POST", body: fd });
+      const job = await res.json();
+      if (!res.ok) {
+        statusTitle.textContent = "Upload failed";
+        rawOutput.textContent = JSON.stringify(job, null, 2);
+        rawOutput.classList.remove("hidden");
+        return;
+      }
+
+      jobIdLabel.textContent = job.id;
+      statusTitle.textContent = "Status: running (SSE live)";
+      activeStream = new EventSource(`/v1/jobs/${job.id}/stream`);
+
+      activeStream.addEventListener("progress", (ev) => {
+        const msg = JSON.parse(ev.data);
+        updateStats(msg);
+      });
+      activeStream.addEventListener("completed", (ev) => {
+        const msg = JSON.parse(ev.data);
+        updateStats(msg.stats);
+        statusTitle.textContent = `Status: completed in ${msg.stats.wall_ms.toFixed(1)} ms`;
+        cleanLink.href = `/v1/jobs/${job.id}/clean`;
+        errLink.href = `/v1/jobs/${job.id}/errors`;
+        downloadRow.classList.remove("hidden");
+        activeStream.close();
+        activeStream = null;
+      });
+      activeStream.addEventListener("failed", (ev) => {
+        const msg = JSON.parse(ev.data);
+        statusTitle.textContent = `Status: failed — ${msg.error}`;
+        activeStream.close();
+        activeStream = null;
+      });
+    });
+  </script>
+</body>
+</html>

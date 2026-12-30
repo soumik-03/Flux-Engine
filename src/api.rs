@@ -8,7 +8,7 @@ use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
@@ -32,9 +32,11 @@ use crate::queue::JobQueue;
 use crate::rate_limit::RateLimiter;
 use crate::store::{JobRecord, JobResponse, JobStatus, JobStore};
 use crate::telemetry::Metrics;
+use crate::webhook::{WebhookPayload, WebhookSender};
 
 const PREVIEW_MAX_ROWS: u64 = 100;
 const PROGRESS_EMIT_INTERVAL: u64 = 10_000;
+const DASHBOARD_HTML: &str = include_str!("static/index.html");
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -52,6 +54,7 @@ pub struct AppState {
     pub metrics: Metrics,
     pub rate_limiter: RateLimiter,
     pub queue: Option<Arc<dyn JobQueue>>,
+    pub webhook: Option<WebhookSender>,
     pub progress_channels: Arc<RwLock<HashMap<Uuid, broadcast::Sender<JobEvent>>>>,
 }
 
@@ -64,6 +67,7 @@ impl AppState {
             metrics: Metrics::new(),
             rate_limiter: RateLimiter::disabled(),
             queue: None,
+            webhook: None,
             progress_channels: Arc::new(RwLock::new(HashMap::new())),
         }
     }
@@ -77,6 +81,11 @@ impl AppState {
         self.queue = queue;
         self
     }
+
+    pub fn with_webhook(mut self, webhook: Option<WebhookSender>) -> Self {
+        self.webhook = webhook;
+        self
+    }
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -85,6 +94,7 @@ pub fn build_router(state: AppState) -> Router {
         .layer(DefaultBodyLimit::disable());
 
     Router::new()
+        .route("/", get(dashboard))
         .route("/healthz", get(healthz))
         .route("/metrics", get(prometheus_metrics))
         .route("/v1/jobs/preview", post(preview_job))
@@ -95,6 +105,10 @@ pub fn build_router(state: AppState) -> Router {
         .merge(jobs_upload)
         .layer(CorsLayer::permissive())
         .with_state(state)
+}
+
+async fn dashboard() -> Html<&'static str> {
+    Html(DASHBOARD_HTML)
 }
 
 async fn healthz() -> impl IntoResponse {
@@ -149,6 +163,7 @@ fn attach_remaining_header(resp: &mut Response, remaining: Option<u32>) {
 struct ParsedUpload {
     file_path: PathBuf,
     spec: PipelineSpec,
+    webhook_url: Option<String>,
 }
 
 async fn parse_multipart_to_disk(
@@ -163,6 +178,7 @@ async fn parse_multipart_to_disk(
 
     let mut preset_name: Option<String> = None;
     let mut spec_json: Option<String> = None;
+    let mut webhook_url: Option<String> = None;
     let mut saw_file = false;
 
     while let Some(mut field) = multipart
@@ -188,6 +204,16 @@ async fn parse_multipart_to_disk(
                     .map_err(|e| AppError::BadRequest(format!("invalid spec field: {e}")))?;
                 if !text.trim().is_empty() {
                     spec_json = Some(text);
+                }
+            }
+            "webhook_url" => {
+                let text = field
+                    .text()
+                    .await
+                    .map_err(|e| AppError::BadRequest(format!("invalid webhook_url field: {e}")))?;
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    webhook_url = Some(trimmed.to_string());
                 }
             }
             "file" => {
@@ -235,6 +261,7 @@ async fn parse_multipart_to_disk(
     Ok(ParsedUpload {
         file_path: dest_path,
         spec,
+        webhook_url,
     })
 }
 
@@ -352,6 +379,9 @@ async fn create_job(
     let permits = Arc::clone(&state.worker_permits);
     let metrics = state.metrics.clone();
     let channels = Arc::clone(&state.progress_channels);
+    let webhook = state.webhook.clone();
+    let webhook_url = parsed.webhook_url;
+    let pipeline_name = parsed.spec.name.clone();
     let spec = parsed.spec;
     let input_for_worker = parsed.file_path;
 
@@ -387,13 +417,43 @@ async fn create_job(
             Ok(Ok(stats)) => {
                 metrics.record_completed(&stats);
                 let _ = store.mark_completed(job_id, stats.clone()).await;
-                let _ = tx.send(JobEvent::Completed { stats });
+                let _ = tx.send(JobEvent::Completed {
+                    stats: stats.clone(),
+                });
+                if let (Some(sender), Some(url)) = (webhook.as_ref(), webhook_url.as_deref()) {
+                    sender
+                        .send_with_retry(
+                            url,
+                            &WebhookPayload {
+                                event: "job.completed",
+                                job_id,
+                                pipeline: pipeline_name,
+                                stats: Some(stats),
+                                error: None,
+                            },
+                        )
+                        .await;
+                }
             }
             Ok(Err(err)) => {
                 metrics.inc_failed();
                 let msg = err.to_string();
                 let _ = store.mark_failed(job_id, msg.clone()).await;
-                let _ = tx.send(JobEvent::Failed { error: msg });
+                let _ = tx.send(JobEvent::Failed { error: msg.clone() });
+                if let (Some(sender), Some(url)) = (webhook.as_ref(), webhook_url.as_deref()) {
+                    sender
+                        .send_with_retry(
+                            url,
+                            &WebhookPayload {
+                                event: "job.failed",
+                                job_id,
+                                pipeline: pipeline_name,
+                                stats: None,
+                                error: Some(msg),
+                            },
+                        )
+                        .await;
+                }
             }
             Err(join_err) => {
                 metrics.inc_failed();

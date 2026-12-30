@@ -13,6 +13,7 @@ use flux_engine::error::AppError;
 use flux_engine::queue::{JobQueue, RedisStreamQueue, DEFAULT_GROUP_NAME, DEFAULT_STREAM_KEY};
 use flux_engine::rate_limit::RateLimiter;
 use flux_engine::store::InMemoryJobStore;
+use flux_engine::webhook::WebhookSender;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliDedupMode {
@@ -97,6 +98,10 @@ enum Commands {
         /// Per-API-key requests per minute limit when --api-keys is configured.
         #[arg(long, default_value_t = 60)]
         rate_limit_per_min: u32,
+
+        /// Optional HMAC-SHA256 secret enabling X-Flux-Signature completion webhooks.
+        #[arg(long, env = "WEBHOOK_SECRET")]
+        webhook_secret: Option<String>,
     },
 
     /// List built-in vertical pipeline presets.
@@ -178,6 +183,7 @@ async fn run_server(
     redis_url: Option<String>,
     api_keys: Option<String>,
     rate_limit_per_min: u32,
+    webhook_secret: Option<String>,
 ) -> Result<(), AppError> {
     tokio::fs::create_dir_all(&data_dir)
         .await
@@ -209,10 +215,15 @@ async fn run_server(
         _ => RateLimiter::disabled(),
     };
 
+    let webhook = webhook_secret
+        .filter(|s| !s.trim().is_empty())
+        .map(WebhookSender::new);
+
     let store = Arc::new(InMemoryJobStore::new());
     let state = AppState::new(store, data_dir, max_concurrent_jobs)
         .with_rate_limiter(rate_limiter)
-        .with_queue(queue);
+        .with_queue(queue)
+        .with_webhook(webhook);
     let app = build_router(state);
 
     let listener = tokio::net::TcpListener::bind(bind)
@@ -243,6 +254,7 @@ fn main() -> ExitCode {
             redis_url,
             api_keys,
             rate_limit_per_min,
+            webhook_secret,
         } => {
             let rt = tokio::runtime::Runtime::new();
             match rt {
@@ -253,6 +265,7 @@ fn main() -> ExitCode {
                     redis_url,
                     api_keys,
                     rate_limit_per_min,
+                    webhook_secret,
                 )),
                 Err(e) => Err(AppError::Internal(format!("failed to start runtime: {e}"))),
             }

@@ -196,3 +196,29 @@ async fn api_key_auth_and_rate_limit_return_401_and_429() {
     assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
     assert!(limited.headers().get("retry-after").is_some());
 }
+
+#[tokio::test]
+async fn dashboard_serves_html_at_root() {
+    let dir = tempdir().unwrap();
+    let app = build_router(AppState::new(
+        Arc::new(InMemoryJobStore::new()),
+        dir.path().to_path_buf(),
+        2,
+    ));
+    let resp = app
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        resp.into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("FluxEngine"));
+    assert!(html.contains("/v1/jobs/preview"));
+}

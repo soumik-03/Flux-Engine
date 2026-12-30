@@ -1,0 +1,7 @@
+target/
+.git/
+benchmarks/data/
+benchmarks/out/
+*.csv
+*.jsonl
+flux_data/
