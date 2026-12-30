@@ -55,10 +55,45 @@ pub struct PipelineStats {
     pub rows_per_sec: f64,
 }
 
+const MAX_FUZZY_BUCKET_SIZE: usize = 512;
+
+struct BlockedFuzzyDeduper {
+    buckets: HashMap<String, Vec<String>>,
+    threshold: f64,
+    prefix_len: usize,
+}
+
+impl BlockedFuzzyDeduper {
+    fn new(threshold: f64, prefix_len: usize) -> Self {
+        Self {
+            buckets: HashMap::new(),
+            threshold,
+            prefix_len: prefix_len.max(1),
+        }
+    }
+
+    fn check_and_insert(&mut self, key: &[u8]) -> bool {
+        let normalized = String::from_utf8_lossy(key).to_ascii_lowercase();
+        let prefix: String = normalized.chars().take(self.prefix_len).collect();
+        let bucket = self.buckets.entry(prefix).or_default();
+
+        for existing in bucket.iter() {
+            if strsim::jaro_winkler(existing, &normalized) >= self.threshold {
+                return false;
+            }
+        }
+        if bucket.len() < MAX_FUZZY_BUCKET_SIZE {
+            bucket.push(normalized);
+        }
+        true
+    }
+}
+
 enum DynamicDeduper {
     None,
     Exact(HashSet<u64, BuildHasherDefault<IdentityHasher>>),
     Bloom(BloomFilter),
+    Fuzzy(BlockedFuzzyDeduper),
 }
 
 impl DynamicDeduper {
@@ -72,6 +107,10 @@ impl DynamicDeduper {
                 spec.dedup.bloom_expected_items,
                 spec.dedup.bloom_fpr,
             )?)),
+            DedupMode::FuzzyBlocked => Ok(Self::Fuzzy(BlockedFuzzyDeduper::new(
+                spec.dedup.fuzzy_threshold,
+                spec.dedup.fuzzy_prefix_len,
+            ))),
         }
     }
 
@@ -88,6 +127,7 @@ impl DynamicDeduper {
             Self::None => true,
             Self::Exact(set) => set.insert(xxh3_64(key)),
             Self::Bloom(bf) => bf.check_and_insert(key),
+            Self::Fuzzy(fz) => fz.check_and_insert(key),
         }
     }
 }

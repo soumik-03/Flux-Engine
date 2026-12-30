@@ -75,6 +75,7 @@ pub trait JobStore: Send + Sync {
     async fn create_job(&self, job: JobRecord) -> Result<JobRecord, AppError>;
     async fn get_job(&self, id: Uuid) -> Result<Option<JobRecord>, AppError>;
     async fn get_by_idempotency_key(&self, key: &str) -> Result<Option<JobRecord>, AppError>;
+    async fn list_jobs(&self, limit: usize) -> Result<Vec<JobRecord>, AppError>;
     async fn mark_running(&self, id: Uuid) -> Result<(), AppError>;
     async fn mark_completed(&self, id: Uuid, stats: PipelineStats) -> Result<(), AppError>;
     async fn mark_failed(&self, id: Uuid, message: String) -> Result<(), AppError>;
@@ -126,6 +127,14 @@ impl JobStore for InMemoryJobStore {
             None => return Ok(None),
         };
         Ok(guard.jobs.get(&id).cloned())
+    }
+
+    async fn list_jobs(&self, limit: usize) -> Result<Vec<JobRecord>, AppError> {
+        let guard = self.inner.read().await;
+        let mut items: Vec<JobRecord> = guard.jobs.values().cloned().collect();
+        items.sort_by_key(|a| std::cmp::Reverse(a.created_at));
+        items.truncate(limit.clamp(1, 200));
+        Ok(items)
     }
 
     async fn mark_running(&self, id: Uuid) -> Result<(), AppError> {

@@ -165,6 +165,29 @@
       </div>
       <pre id="rawOutput" class="hidden"></pre>
     </section>
+
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+        <strong>Recent Jobs</strong>
+        <button id="refreshBtn" class="secondary" style="padding:0.35rem 0.7rem;font-size:0.85rem;">Refresh</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+          <thead>
+            <tr style="color:var(--muted);text-align:left;border-bottom:1px solid var(--border);">
+              <th style="padding:0.4rem;">Job ID</th>
+              <th style="padding:0.4rem;">Preset</th>
+              <th style="padding:0.4rem;">Status</th>
+              <th style="padding:0.4rem;">Clean / Dup / Err</th>
+              <th style="padding:0.4rem;">Artifacts</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="5" style="padding:0.6rem;color:var(--muted);">No jobs yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <script>
@@ -276,14 +299,47 @@
         downloadRow.classList.remove("hidden");
         activeStream.close();
         activeStream = null;
+        loadHistory();
       });
       activeStream.addEventListener("failed", (ev) => {
         const msg = JSON.parse(ev.data);
         statusTitle.textContent = `Status: failed — ${msg.error}`;
         activeStream.close();
         activeStream = null;
+        loadHistory();
       });
     });
+
+    const historyBody = document.getElementById("historyBody");
+    const refreshBtn = document.getElementById("refreshBtn");
+
+    async function loadHistory() {
+      try {
+        const res = await fetch("/v1/jobs");
+        if (!res.ok) return;
+        const jobs = await res.json();
+        if (!jobs.length) {
+          historyBody.innerHTML = '<tr><td colspan="5" style="padding:0.6rem;color:var(--muted);">No jobs yet.</td></tr>';
+          return;
+        }
+        historyBody.innerHTML = jobs.map((j) => {
+          const stats = j.stats ? `${j.stats.clean} / ${j.stats.duplicates} / ${j.stats.invalid}` : "—";
+          const links = j.status === "completed"
+            ? `<a href="/v1/jobs/${j.id}/clean" style="color:var(--ok);">clean</a> · <a href="/v1/jobs/${j.id}/errors" style="color:var(--err);">errors</a>`
+            : "—";
+          return `<tr style="border-bottom:1px solid var(--border);">
+            <td style="padding:0.4rem;font-family:monospace;">${j.id.slice(0, 8)}…</td>
+            <td style="padding:0.4rem;">${j.pipeline}</td>
+            <td style="padding:0.4rem;">${j.status}</td>
+            <td style="padding:0.4rem;font-variant-numeric:tabular-nums;">${stats}</td>
+            <td style="padding:0.4rem;">${links}</td>
+          </tr>`;
+        }).join("");
+      } catch (_) {}
+    }
+
+    refreshBtn.addEventListener("click", loadHistory);
+    loadHistory();
   </script>
 </body>
 </html>

@@ -21,6 +21,8 @@ pub enum DedupMode {
     #[default]
     Exact,
     Bloom,
+    /// Prefix-blocked Jaro-Winkler similarity dedup (never O(N²) full-dataset scan).
+    FuzzyBlocked,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +85,12 @@ pub struct DedupSpec {
     pub bloom_expected_items: usize,
     #[serde(default = "default_bloom_fpr")]
     pub bloom_fpr: f64,
+    /// Jaro-Winkler similarity threshold for `fuzzy_blocked` mode (e.g. `0.90`).
+    #[serde(default = "default_fuzzy_threshold")]
+    pub fuzzy_threshold: f64,
+    /// Number of leading lowercase chars used to bucket candidates in `fuzzy_blocked` mode.
+    #[serde(default = "default_fuzzy_prefix_len")]
+    pub fuzzy_prefix_len: usize,
 }
 
 fn default_bloom_items() -> usize {
@@ -93,6 +101,14 @@ fn default_bloom_fpr() -> f64 {
     0.01
 }
 
+fn default_fuzzy_threshold() -> f64 {
+    0.90
+}
+
+fn default_fuzzy_prefix_len() -> usize {
+    3
+}
+
 impl Default for DedupSpec {
     fn default() -> Self {
         Self {
@@ -100,6 +116,8 @@ impl Default for DedupSpec {
             mode: DedupMode::Exact,
             bloom_expected_items: default_bloom_items(),
             bloom_fpr: default_bloom_fpr(),
+            fuzzy_threshold: default_fuzzy_threshold(),
+            fuzzy_prefix_len: default_fuzzy_prefix_len(),
         }
     }
 }
@@ -199,6 +217,22 @@ impl PipelineSpec {
             {
                 return Err(AppError::InvalidSpec(
                     "dedup.bloom_fpr must be strictly between 0.0 and 1.0".to_string(),
+                ));
+            }
+        }
+
+        if self.dedup.mode == DedupMode::FuzzyBlocked {
+            if !self.dedup.fuzzy_threshold.is_finite()
+                || self.dedup.fuzzy_threshold <= 0.0
+                || self.dedup.fuzzy_threshold > 1.0
+            {
+                return Err(AppError::InvalidSpec(
+                    "dedup.fuzzy_threshold must be in (0.0, 1.0]".to_string(),
+                ));
+            }
+            if self.dedup.fuzzy_prefix_len == 0 {
+                return Err(AppError::InvalidSpec(
+                    "dedup.fuzzy_prefix_len must be > 0".to_string(),
                 ));
             }
         }

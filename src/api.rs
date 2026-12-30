@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
@@ -23,19 +22,17 @@ use tokio_util::io::ReaderStream;
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
-use crate::engine::dynamic::{
-    preview_csv, process_with_spec_with_progress, JobProgress, PipelineRunConfig, PipelineStats,
-};
+use crate::engine::dynamic::{preview_csv, JobProgress, PipelineStats};
 use crate::engine::spec::{OutputFormat, PipelineSpec};
 use crate::error::AppError;
 use crate::queue::JobQueue;
 use crate::rate_limit::RateLimiter;
 use crate::store::{JobRecord, JobResponse, JobStatus, JobStore};
 use crate::telemetry::Metrics;
-use crate::webhook::{WebhookPayload, WebhookSender};
+use crate::webhook::WebhookSender;
+use crate::worker::{execute_job, write_job_spec, PersistedJobSpec};
 
 const PREVIEW_MAX_ROWS: u64 = 100;
-const PROGRESS_EMIT_INTERVAL: u64 = 10_000;
 const DASHBOARD_HTML: &str = include_str!("static/index.html");
 
 #[derive(Debug, Clone, Serialize)]
@@ -97,6 +94,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/", get(dashboard))
         .route("/healthz", get(healthz))
         .route("/metrics", get(prometheus_metrics))
+        .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/preview", post(preview_job))
         .route("/v1/jobs/{id}", get(get_job))
         .route("/v1/jobs/{id}/stream", get(stream_job_events))
@@ -105,6 +103,17 @@ pub fn build_router(state: AppState) -> Router {
         .merge(jobs_upload)
         .layer(CorsLayer::permissive())
         .with_state(state)
+}
+
+async fn list_jobs(State(state): State<AppState>) -> Result<impl IntoResponse, AppError> {
+    let jobs: Vec<JobResponse> = state
+        .store
+        .list_jobs(50)
+        .await?
+        .into_iter()
+        .map(JobResponse::from)
+        .collect();
+    Ok((StatusCode::OK, Json(jobs)))
 }
 
 async fn dashboard() -> Html<&'static str> {
@@ -361,12 +370,11 @@ async fn create_job(
 
     state.metrics.inc_queued();
 
-    // Optionally publish durable enqueue entry to Redis Streams (fail-open if Redis errors).
-    if let Some(q) = &state.queue {
-        if let Err(err) = q.enqueue(job_id).await {
-            eprintln!("flux-engine warning: redis stream enqueue failed for {job_id}: {err}");
-        }
-    }
+    let persisted = PersistedJobSpec {
+        spec: parsed.spec,
+        webhook_url: parsed.webhook_url,
+    };
+    write_job_spec(&job_dir, &persisted).await?;
 
     let (tx, _rx) = broadcast::channel(64);
     state
@@ -375,98 +383,24 @@ async fn create_job(
         .await
         .insert(job_id, tx.clone());
 
-    let store = Arc::clone(&state.store);
-    let permits = Arc::clone(&state.worker_permits);
-    let metrics = state.metrics.clone();
-    let channels = Arc::clone(&state.progress_channels);
-    let webhook = state.webhook.clone();
-    let webhook_url = parsed.webhook_url;
-    let pipeline_name = parsed.spec.name.clone();
-    let spec = parsed.spec;
-    let input_for_worker = parsed.file_path;
-
-    tokio::spawn(async move {
-        let Ok(_permit) = permits.acquire().await else {
-            metrics.inc_failed();
-            let msg = "worker semaphore closed".to_string();
-            let _ = store.mark_failed(job_id, msg.clone()).await;
-            let _ = tx.send(JobEvent::Failed { error: msg });
-            channels.write().await.remove(&job_id);
-            return;
-        };
-
-        metrics.inc_in_flight();
-        let _ = store.mark_running(job_id).await;
-        let run_cfg = PipelineRunConfig {
-            input: input_for_worker,
-            clean_out: clean_path,
-            errors_out: errors_path,
-            spec,
-        };
-
-        let tx_progress = tx.clone();
-        let join_res = tokio::task::spawn_blocking(move || {
-            process_with_spec_with_progress(&run_cfg, PROGRESS_EMIT_INTERVAL, |prog| {
-                let _ = tx_progress.send(JobEvent::Progress(prog));
-            })
-        })
-        .await;
-
-        metrics.dec_in_flight();
-        match join_res {
-            Ok(Ok(stats)) => {
-                metrics.record_completed(&stats);
-                let _ = store.mark_completed(job_id, stats.clone()).await;
-                let _ = tx.send(JobEvent::Completed {
-                    stats: stats.clone(),
-                });
-                if let (Some(sender), Some(url)) = (webhook.as_ref(), webhook_url.as_deref()) {
-                    sender
-                        .send_with_retry(
-                            url,
-                            &WebhookPayload {
-                                event: "job.completed",
-                                job_id,
-                                pipeline: pipeline_name,
-                                stats: Some(stats),
-                                error: None,
-                            },
-                        )
-                        .await;
-                }
-            }
-            Ok(Err(err)) => {
-                metrics.inc_failed();
-                let msg = err.to_string();
-                let _ = store.mark_failed(job_id, msg.clone()).await;
-                let _ = tx.send(JobEvent::Failed { error: msg.clone() });
-                if let (Some(sender), Some(url)) = (webhook.as_ref(), webhook_url.as_deref()) {
-                    sender
-                        .send_with_retry(
-                            url,
-                            &WebhookPayload {
-                                event: "job.failed",
-                                job_id,
-                                pipeline: pipeline_name,
-                                stats: None,
-                                error: Some(msg),
-                            },
-                        )
-                        .await;
-                }
-            }
-            Err(join_err) => {
-                metrics.inc_failed();
-                let msg = format!("worker task panicked: {join_err}");
-                let _ = store.mark_failed(job_id, msg.clone()).await;
-                let _ = tx.send(JobEvent::Failed { error: msg });
+    // When Redis Streams is configured, durable background workers consume via XREADGROUP
+    // and reclaim crashed jobs via XAUTOCLAIM. Fall back to local spawn if enqueue fails.
+    let mut dispatched_to_redis = false;
+    if let Some(q) = &state.queue {
+        match q.enqueue(job_id).await {
+            Ok(_) => dispatched_to_redis = true,
+            Err(err) => {
+                eprintln!(
+                    "flux-engine warning: redis stream enqueue failed for {job_id} ({err}); running locally"
+                );
             }
         }
+    }
 
-        // Retain channel briefly so late SSE subscribers still catch the terminal event.
-        tokio::time::sleep(Duration::from_secs(5)).await;
-        channels.write().await.remove(&job_id);
-    });
+    if !dispatched_to_redis {
+        let worker_state = state.clone();
+        tokio::spawn(execute_job(worker_state, job_id, persisted, tx));
+    }
 
     let mut resp = (StatusCode::ACCEPTED, Json(JobResponse::from(stored))).into_response();
     attach_remaining_header(&mut resp, remaining);

@@ -12,8 +12,10 @@ use flux_engine::engine::{process_csv, RunConfig};
 use flux_engine::error::AppError;
 use flux_engine::queue::{JobQueue, RedisStreamQueue, DEFAULT_GROUP_NAME, DEFAULT_STREAM_KEY};
 use flux_engine::rate_limit::RateLimiter;
-use flux_engine::store::InMemoryJobStore;
+use flux_engine::store::{InMemoryJobStore, JobStore};
+use flux_engine::store_postgres::PostgresJobStore;
 use flux_engine::webhook::WebhookSender;
+use flux_engine::worker::spawn_redis_workers;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliDedupMode {
@@ -86,6 +88,10 @@ enum Commands {
 
         #[arg(long, default_value_t = 4)]
         max_concurrent_jobs: usize,
+
+        /// Optional PostgreSQL connection URL enabling durable JobStore & auto-migrations.
+        #[arg(long, env = "DATABASE_URL")]
+        database_url: Option<String>,
 
         /// Optional Redis URL for Redis Streams queue durability (e.g. redis://127.0.0.1:6379).
         #[arg(long, env = "REDIS_URL")]
@@ -176,20 +182,32 @@ async fn shutdown_signal() {
     eprintln!("flux-engine shutting down gracefully...");
 }
 
-async fn run_server(
+struct ServerConfig {
     bind: SocketAddr,
     data_dir: PathBuf,
     max_concurrent_jobs: usize,
+    database_url: Option<String>,
     redis_url: Option<String>,
     api_keys: Option<String>,
     rate_limit_per_min: u32,
     webhook_secret: Option<String>,
-) -> Result<(), AppError> {
-    tokio::fs::create_dir_all(&data_dir)
-        .await
-        .map_err(|e| AppError::io(&data_dir, e))?;
+}
 
-    let queue: Option<Arc<dyn JobQueue>> = match redis_url {
+async fn run_server(cfg: ServerConfig) -> Result<(), AppError> {
+    tokio::fs::create_dir_all(&cfg.data_dir)
+        .await
+        .map_err(|e| AppError::io(&cfg.data_dir, e))?;
+
+    let store: Arc<dyn JobStore> = match cfg.database_url {
+        Some(url) if !url.trim().is_empty() => {
+            let pg = PostgresJobStore::connect_and_migrate(&url).await?;
+            eprintln!("flux-engine connected to PostgreSQL and applied migrations");
+            Arc::new(pg)
+        }
+        _ => Arc::new(InMemoryJobStore::new()),
+    };
+
+    let queue: Option<Arc<dyn JobQueue>> = match cfg.redis_url {
         Some(url) if !url.trim().is_empty() => {
             match RedisStreamQueue::connect(&url, DEFAULT_STREAM_KEY, DEFAULT_GROUP_NAME).await {
                 Ok(q) => {
@@ -207,29 +225,38 @@ async fn run_server(
         _ => None,
     };
 
-    let rate_limiter = match api_keys {
+    let rate_limiter = match cfg.api_keys {
         Some(raw) if !raw.trim().is_empty() => {
             let keys: Vec<String> = raw.split(',').map(|s| s.trim().to_string()).collect();
-            RateLimiter::with_keys(keys, rate_limit_per_min)
+            RateLimiter::with_keys(keys, cfg.rate_limit_per_min)
         }
         _ => RateLimiter::disabled(),
     };
 
-    let webhook = webhook_secret
+    let webhook = cfg
+        .webhook_secret
         .filter(|s| !s.trim().is_empty())
         .map(WebhookSender::new);
 
-    let store = Arc::new(InMemoryJobStore::new());
-    let state = AppState::new(store, data_dir, max_concurrent_jobs)
+    let state = AppState::new(store, cfg.data_dir, cfg.max_concurrent_jobs)
         .with_rate_limiter(rate_limiter)
-        .with_queue(queue)
+        .with_queue(queue.clone())
         .with_webhook(webhook);
+
+    if let Some(q) = queue {
+        spawn_redis_workers(state.clone(), q, cfg.max_concurrent_jobs);
+        eprintln!(
+            "flux-engine started {} Redis Streams consumer workers",
+            cfg.max_concurrent_jobs
+        );
+    }
+
     let app = build_router(state);
 
-    let listener = tokio::net::TcpListener::bind(bind)
+    let listener = tokio::net::TcpListener::bind(cfg.bind)
         .await
-        .map_err(|e| AppError::Internal(format!("failed to bind {bind}: {e}")))?;
-    eprintln!("flux-engine listening on http://{bind}");
+        .map_err(|e| AppError::Internal(format!("failed to bind {}: {e}", cfg.bind)))?;
+    eprintln!("flux-engine listening on http://{}", cfg.bind);
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -251,6 +278,7 @@ fn main() -> ExitCode {
             bind,
             data_dir,
             max_concurrent_jobs,
+            database_url,
             redis_url,
             api_keys,
             rate_limit_per_min,
@@ -258,15 +286,16 @@ fn main() -> ExitCode {
         } => {
             let rt = tokio::runtime::Runtime::new();
             match rt {
-                Ok(runtime) => runtime.block_on(run_server(
+                Ok(runtime) => runtime.block_on(run_server(ServerConfig {
                     bind,
                     data_dir,
                     max_concurrent_jobs,
+                    database_url,
                     redis_url,
                     api_keys,
                     rate_limit_per_min,
                     webhook_secret,
-                )),
+                })),
                 Err(e) => Err(AppError::Internal(format!("failed to start runtime: {e}"))),
             }
         }

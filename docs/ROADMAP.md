@@ -16,7 +16,7 @@ Build in two clear milestones:
 - [x] Add transforms: `trim`, `lowercase`, `uppercase`, `iso_date`, `strip_html`, `pii_redact` (email/phone/Luhn-checked CC/PAN/Aadhaar), and `chunk_text` for AI/RAG datasets.
 - [x] Add optional fixed-memory Bloom filter dedup mode (true O(1) memory with documented false-positive rate) for 10M+ row scale.
 - [x] Add 4 presets: `ecommerce_catalog`, `fintech_ledger`, `hr_candidates`, `ai_rag_prep` (`flux-engine list-presets`, `--preset <name>`, `--spec <file.json>`).
-- [ ] *(Optional follow-up)* Blocked fuzzy dedup (`strsim` Jaro-Winkler within prefix buckets, never O(N²)).
+- [x] Blocked fuzzy dedup (`strsim` Jaro-Winkler within prefix buckets, bounded per-bucket size, never O(N²)).
 - [ ] *(Optional follow-up)* Bounded-size `.xlsx` ingestion via `calamine` (with documented non-streaming memory caveat).
 
 ## Week 3: Axum REST API, Streaming Uploads & Storage Layer
@@ -39,6 +39,14 @@ Build in two clear milestones:
 - [x] Implement `src/webhook.rs`: HMAC-SHA256 signed completion/failure JSON payloads (`X-Flux-Signature: sha256=<hex>`) with 3 exponential-backoff retries (100ms, 400ms, 1600ms).
 - [x] Serve offline-capable single-page live dashboard at `GET /` (embedded via `include_str!`, drag-and-drop CSV, preset picker, dry-run preview, live SSE rows/sec progress, clean/dead-letter downloads).
 - [x] Add `examples/flux_client.py` (stdlib) and `examples/flux_client.mjs` (Node 20+ zero-dep).
+
+## Post-Core Professional Polish Pass (Complete)
+- [x] Live PostgreSQL `JobStore` (`sqlx`, `src/store_postgres.rs`) applying `migrations/001_init.sql` automatically on startup (`--database-url` / `DATABASE_URL`).
+- [x] Real multi-worker Redis Streams consumer loop (`src/worker.rs`): persists `spec.json`, consumes via `XREADGROUP`, reclaims stalled entries via `XAUTOCLAIM`, and immediately `XACK`s upon completion (detached 5s SSE channel retention).
+- [x] One-command `docker compose up --build` full stack (`postgres` + `redis` + non-root `flux-engine:prod` with UID `65532` writable `/data`).
+- [x] `GET /v1/jobs` job history endpoint + Recent Jobs table in the Live Monitor UI.
+- [x] Polars 100k & 1M row benchmark comparison (`benchmarks/bench_polars.py`) with exact row-count parity verified.
+- [x] End-to-end live Compose verification script (`benchmarks/e2e_compose.py`), `LICENSE` (MIT), `SECURITY.md`, and badged `README.md`.
 
 ## Week 6: Hardening, 512MB Container Stress Test & Polish
 - [x] Multi-stage distroless non-root `Dockerfile` (`flux-engine:prod` = **47.4 MB** final image, stripped release binary).
