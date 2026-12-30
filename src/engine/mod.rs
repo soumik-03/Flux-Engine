@@ -1,4 +1,8 @@
+pub mod bloom;
 pub mod dedup;
+pub mod dynamic;
+pub mod spec;
+pub mod transforms;
 pub mod validate;
 
 use std::fs::File;

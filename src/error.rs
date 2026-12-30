@@ -17,7 +17,7 @@ pub enum AppError {
         source: csv::Error,
     },
 
-    #[error("JSON serialization error: {0}")]
+    #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
 
     #[error("Invalid CSV header: expected 8 columns ({expected}), got {actual}")]
@@ -28,6 +28,25 @@ pub enum AppError {
 
     #[error("Empty input CSV: missing header row")]
     EmptyInput,
+
+    #[error("Unknown preset '{name}'. Available presets: {available}")]
+    UnknownPreset {
+        name: String,
+        available: &'static str,
+    },
+
+    #[error("Invalid pipeline spec: {0}")]
+    InvalidSpec(String),
+
+    #[error("Missing required column '{column}' in CSV header")]
+    MissingColumn { column: String },
+
+    #[error("Invalid regex pattern for column '{column}': {source}")]
+    InvalidRegex {
+        column: String,
+        #[source]
+        source: regex::Error,
+    },
 }
 
 impl AppError {

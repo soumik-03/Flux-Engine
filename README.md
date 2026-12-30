@@ -2,13 +2,37 @@
 
 High-throughput, low-memory streaming CSV cleaning & dead-letter quarantine engine in Rust — built to replace slow, RAM-heavy Python/Node.js background workers for messy partner/customer data onboarding.
 
-## Current Status: Week 1 Complete (Streaming Core + Benchmarks)
+## Current Status: Week 2 Complete (Streaming Core + `PipelineSpec` + Presets + Bloom Dedup)
 
 - Row-by-row streaming CSV ingestion using `BufReader` + reusable `csv::ByteRecord` + `BufWriter` (never loads full input files into RAM)
-- Exact deduplication using 64-bit `xxh3` hashes (`O(unique rows)` — ~14 bytes/unique record including `HashSet` overhead; fixed-memory Bloom filter mode planned for Week 2)
+- **Two dedup modes:**
+  - `exact` (default): 64-bit `xxh3` hashes (`O(unique rows)` — ~14 bytes/unique record including `HashSet` overhead)
+  - `bloom`: fixed-memory Bloom filter with Kirsch–Mitzenmacher double hashing (true `O(1)` RAM after allocation, configurable `--bloom-items` & `--bloom-fpr`, zero false negatives)
+- **Declarative `PipelineSpec` JSON rules** (`--spec <path.json>`) with column validation (`required`, `type`: `string`/`email`/`number`/`currency`/`iso_date`/`url`, `min`/`max`, `regex`, `allowed_values`) and `jsonl` / `csv` output
+- **Transforms & AI/RAG prep:** `trim`, `lowercase`, `uppercase`, `strip_html`, `iso_date`, `pii_redact` (email, Luhn-checked credit card, phone, Indian PAN/Aadhaar), and sliding-window `chunk_text`
+- **4 built-in presets:** `ecommerce_catalog`, `fintech_ledger`, `hr_candidates`, `ai_rag_prep`
 - Dead-letter quarantine: invalid rows are never dropped silently and never crash the batch — written to `errors.csv` with `row_number`, `error_reason`, and `raw_row`
-- Zero `.unwrap()` / `.expect()` in `src/`; strict `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test`
+- Zero `.unwrap()` / `.expect()` in `src/`; strict `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (14/14 passing)
 - Full roadmap in [docs/ROADMAP.md](docs/ROADMAP.md)
+
+### Preset & Pipeline CLI Examples
+
+```bash
+flux-engine list-presets
+
+# Run built-in preset with JSONL output
+flux-engine run --preset ecommerce_catalog \
+  --input catalog.csv --clean-out clean.jsonl --errors-out errors.csv
+
+# Prep RAG chunks with PII redaction + true O(1)-RAM Bloom dedup
+flux-engine run --preset ai_rag_prep --dedup-mode bloom \
+  --bloom-items 1000000 --bloom-fpr 0.01 \
+  --input docs.csv --clean-out rag.jsonl --errors-out errors.csv
+
+# Run custom JSON PipelineSpec
+flux-engine run --spec pipeline.json --output-format csv \
+  --input raw.csv --clean-out clean.csv --errors-out errors.csv
+```
 
 ## Verified Week 1 Benchmarks
 

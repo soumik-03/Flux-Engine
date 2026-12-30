@@ -12,12 +12,12 @@ Build in two clear milestones:
 - [x] Run `benchmarks/run_all.sh` comparing Wall Time, Peak RSS RAM, and throughput across Python, Node, and Rust. Verify identical clean/duplicate/invalid row counts.
 
 ## Week 2: Dynamic `PipelineSpec` Rules, Transforms & Presets
-- [ ] Define `PipelineSpec` JSON schema (column rules, transforms, dedup key config, output format `jsonl`/`csv`).
-- [ ] Add transforms: `trim`, `lowercase`, `iso_date`, `strip_html`, `pii_redact` (email/phone/CC/PAN/Aadhaar), and `chunk_text` for AI/RAG datasets.
-- [ ] Add optional fixed-memory Bloom filter dedup mode (true O(1) memory with documented false-positive rate) for 10M+ row scale.
-- [ ] Add blocked fuzzy dedup (`strsim` Jaro-Winkler within prefix buckets, never O(N²)).
-- [ ] Add 4 presets: `ecommerce_catalog`, `fintech_ledger`, `hr_candidates`, `ai_rag_prep`.
-- [ ] Add bounded-size `.xlsx` ingestion via `calamine` (with documented non-streaming memory caveat).
+- [x] Define `PipelineSpec` JSON schema (column rules, transforms, dedup key config, output format `jsonl`/`csv`).
+- [x] Add transforms: `trim`, `lowercase`, `uppercase`, `iso_date`, `strip_html`, `pii_redact` (email/phone/Luhn-checked CC/PAN/Aadhaar), and `chunk_text` for AI/RAG datasets.
+- [x] Add optional fixed-memory Bloom filter dedup mode (true O(1) memory with documented false-positive rate) for 10M+ row scale.
+- [x] Add 4 presets: `ecommerce_catalog`, `fintech_ledger`, `hr_candidates`, `ai_rag_prep` (`flux-engine list-presets`, `--preset <name>`, `--spec <file.json>`).
+- [ ] *(Optional follow-up)* Blocked fuzzy dedup (`strsim` Jaro-Winkler within prefix buckets, never O(N²)).
+- [ ] *(Optional follow-up)* Bounded-size `.xlsx` ingestion via `calamine` (with documented non-streaming memory caveat).
 
 ## Week 3: Axum REST API, Streaming Uploads & PostgreSQL
 - [ ] Add `docker-compose.yml` (PostgreSQL + Redis + Prometheus).
