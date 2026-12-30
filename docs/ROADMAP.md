@@ -19,10 +19,15 @@ Build in two clear milestones:
 - [ ] *(Optional follow-up)* Blocked fuzzy dedup (`strsim` Jaro-Winkler within prefix buckets, never O(N²)).
 - [ ] *(Optional follow-up)* Bounded-size `.xlsx` ingestion via `calamine` (with documented non-streaming memory caveat).
 
-## Week 3: Axum REST API, Streaming Uploads & PostgreSQL
-- [ ] Add `docker-compose.yml` (PostgreSQL + Redis + Prometheus).
-- [ ] Implement `JobStore` trait with `sqlx` Postgres implementation + `InMemoryJobStore` for fast offline tests.
-- [ ] Endpoints: `POST /v1/jobs/preview` (dry-run first 100 rows in <20ms), `POST /v1/jobs` (streaming multipart upload to disk + `Idempotency-Key`), `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/clean`, `GET /v1/jobs/{id}/errors`.
+## Week 3: Axum REST API, Streaming Uploads & Storage Layer
+- [x] Add `docker-compose.yml` (PostgreSQL + Redis) and `migrations/001_init.sql` (`jobs`, `api_keys` tables).
+- [x] Implement `JobStore` trait + `InMemoryJobStore` for fast offline tests *(live `sqlx` Postgres adapter wired in Week 4 alongside Redis Streams)*.
+- [x] Endpoints:
+  - [x] `GET /healthz`
+  - [x] `POST /v1/jobs/preview` — synchronous dry-run on first 100 rows.
+  - [x] `POST /v1/jobs` — streams multipart upload directly to disk (zero RAM spike), supports `Idempotency-Key`, executes in bounded `spawn_blocking` worker semaphore, returns `202 Accepted` (`200 OK` on idempotent retry).
+  - [x] `GET /v1/jobs/{id}` — job status + row metrics (`total`, `clean`, `chunks_emitted`, `duplicates`, `invalid`, `rows_per_sec`).
+  - [x] `GET /v1/jobs/{id}/clean` & `GET /v1/jobs/{id}/errors` — streaming file downloads via `ReaderStream`.
 
 ## Week 4: Redis Streams Queue, Worker Pool & Live SSE
 - [ ] Implement `RedisStreamQueue` using `XADD`, `XREADGROUP`, `XACK`, and stale-job recovery (`XAUTOCLAIM`).

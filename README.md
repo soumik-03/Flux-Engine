@@ -2,18 +2,37 @@
 
 High-throughput, low-memory streaming CSV cleaning & dead-letter quarantine engine in Rust — built to replace slow, RAM-heavy Python/Node.js background workers for messy partner/customer data onboarding.
 
-## Current Status: Week 2 Complete (Streaming Core + `PipelineSpec` + Presets + Bloom Dedup)
+## Current Status: Milestone A Complete (Weeks 1–3)
 
-- Row-by-row streaming CSV ingestion using `BufReader` + reusable `csv::ByteRecord` + `BufWriter` (never loads full input files into RAM)
-- **Two dedup modes:**
+- **Streaming CSV engine (`src/engine/`)**: `BufReader` + reusable `csv::ByteRecord` + `BufWriter` (constant-memory file I/O)
+- **Two dedup modes**:
   - `exact` (default): 64-bit `xxh3` hashes (`O(unique rows)` — ~14 bytes/unique record including `HashSet` overhead)
-  - `bloom`: fixed-memory Bloom filter with Kirsch–Mitzenmacher double hashing (true `O(1)` RAM after allocation, configurable `--bloom-items` & `--bloom-fpr`, zero false negatives)
-- **Declarative `PipelineSpec` JSON rules** (`--spec <path.json>`) with column validation (`required`, `type`: `string`/`email`/`number`/`currency`/`iso_date`/`url`, `min`/`max`, `regex`, `allowed_values`) and `jsonl` / `csv` output
-- **Transforms & AI/RAG prep:** `trim`, `lowercase`, `uppercase`, `strip_html`, `iso_date`, `pii_redact` (email, Luhn-checked credit card, phone, Indian PAN/Aadhaar), and sliding-window `chunk_text`
-- **4 built-in presets:** `ecommerce_catalog`, `fintech_ledger`, `hr_candidates`, `ai_rag_prep`
-- Dead-letter quarantine: invalid rows are never dropped silently and never crash the batch — written to `errors.csv` with `row_number`, `error_reason`, and `raw_row`
-- Zero `.unwrap()` / `.expect()` in `src/`; strict `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (14/14 passing)
+  - `bloom`: fixed-memory Bloom filter with Kirsch–Mitzenmacher double hashing (true `O(1)` RAM after allocation, zero false negatives)
+- **Declarative `PipelineSpec` JSON rules** (`--spec <path.json>`) + **4 built-in presets** (`ecommerce_catalog`, `fintech_ledger`, `hr_candidates`, `ai_rag_prep`)
+- **Transforms & AI/RAG prep**: `trim`, `lowercase`, `uppercase`, `strip_html`, `iso_date`, `pii_redact` (email, Luhn-checked credit card, phone, Indian PAN/Aadhaar), sliding-window `chunk_text`
+- **Axum REST API (`flux-engine serve`)**:
+  - `GET /healthz`
+  - `POST /v1/jobs/preview` — synchronous dry-run on first 100 rows
+  - `POST /v1/jobs` — streams multipart upload directly to disk (no full-body buffering) + `Idempotency-Key` deduplication + bounded `spawn_blocking` worker semaphore (`202 Accepted` / `200 OK` on retry)
+  - `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/clean`, `GET /v1/jobs/{id}/errors` (streaming downloads via `ReaderStream`)
+- **Storage schema & Compose**: `JobStore` trait (`InMemoryJobStore`), `migrations/001_init.sql`, and `docker-compose.yml` (Postgres 16 + Redis 7)
+- Zero `.unwrap()` / `.expect()` in `src/`; strict `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (**16/16 passing**)
 - Full roadmap in [docs/ROADMAP.md](docs/ROADMAP.md)
+
+### HTTP API Quickstart
+
+```bash
+flux-engine serve --bind 0.0.0.0:8080 --data-dir ./flux_data --max-concurrent-jobs 4
+
+# Dry-run validate first 100 rows
+curl -F "preset=ecommerce_catalog" -F "file=@catalog.csv" \
+  http://localhost:8080/v1/jobs/preview
+
+# Submit background job with idempotency key
+curl -H "Idempotency-Key: batch-2025-01-15" \
+  -F "preset=fintech_ledger" -F "file=@ledger.csv" \
+  http://localhost:8080/v1/jobs
+```
 
 ### Preset & Pipeline CLI Examples
 

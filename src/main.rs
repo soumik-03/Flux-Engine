@@ -1,12 +1,16 @@
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Parser, Subcommand, ValueEnum};
 
+use flux_engine::api::{build_router, AppState};
 use flux_engine::engine::dynamic::{process_with_spec, PipelineRunConfig};
 use flux_engine::engine::spec::{DedupMode, OutputFormat, PipelineSpec, AVAILABLE_PRESETS};
 use flux_engine::engine::{process_csv, RunConfig};
 use flux_engine::error::AppError;
+use flux_engine::store::InMemoryJobStore;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliDedupMode {
@@ -69,6 +73,18 @@ enum Commands {
         output_format: Option<CliOutputFormat>,
     },
 
+    /// Start the Axum HTTP API server with streaming uploads, dry-run preview, and artifact downloads.
+    Serve {
+        #[arg(long, default_value = "0.0.0.0:8080")]
+        bind: SocketAddr,
+
+        #[arg(long, default_value = "./flux_data")]
+        data_dir: PathBuf,
+
+        #[arg(long, default_value_t = 4)]
+        max_concurrent_jobs: usize,
+    },
+
     /// List built-in vertical pipeline presets.
     ListPresets,
 }
@@ -117,6 +133,31 @@ fn run_pipeline(
     Ok(())
 }
 
+async fn run_server(
+    bind: SocketAddr,
+    data_dir: PathBuf,
+    max_concurrent_jobs: usize,
+) -> Result<(), AppError> {
+    tokio::fs::create_dir_all(&data_dir)
+        .await
+        .map_err(|e| AppError::io(&data_dir, e))?;
+    let store = Arc::new(InMemoryJobStore::new());
+    let state = AppState::new(store, data_dir, max_concurrent_jobs);
+    let app = build_router(state);
+
+    let listener = tokio::net::TcpListener::bind(bind)
+        .await
+        .map_err(|e| AppError::Internal(format!("failed to bind {bind}: {e}")))?;
+    eprintln!("flux-engine listening on http://{bind}");
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await
+        .map_err(|e| AppError::Internal(format!("server error: {e}")))
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
@@ -126,6 +167,17 @@ fn main() -> ExitCode {
                 println!("{p}");
             }
             Ok(())
+        }
+        Commands::Serve {
+            bind,
+            data_dir,
+            max_concurrent_jobs,
+        } => {
+            let rt = tokio::runtime::Runtime::new();
+            match rt {
+                Ok(runtime) => runtime.block_on(run_server(bind, data_dir, max_concurrent_jobs)),
+                Err(e) => Err(AppError::Internal(format!("failed to start runtime: {e}"))),
+            }
         }
         Commands::Run {
             input,

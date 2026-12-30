@@ -446,6 +446,177 @@ pub fn process_with_spec(config: &PipelineRunConfig) -> Result<PipelineStats, Ap
     })
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviewError {
+    pub row_number: u64,
+    pub error_reason: String,
+    pub raw_row: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PreviewResult {
+    pub pipeline: String,
+    pub sampled_rows: u64,
+    pub clean_count: u64,
+    pub duplicate_count: u64,
+    pub invalid_count: u64,
+    pub sample_clean: Vec<Value>,
+    pub sample_errors: Vec<PreviewError>,
+}
+
+/// Synchronously validates at most `max_rows` rows from `input` without writing output artifacts.
+/// Designed for `POST /v1/jobs/preview` dry-run validation.
+pub fn preview_csv(
+    input: &std::path::Path,
+    spec: &PipelineSpec,
+    max_rows: u64,
+) -> Result<PreviewResult, AppError> {
+    spec.validate()?;
+
+    let in_file = File::open(input).map_err(|e| AppError::io(input, e))?;
+    let buf_reader = BufReader::with_capacity(64 * 1024, in_file);
+    let mut reader = ReaderBuilder::new()
+        .has_headers(true)
+        .flexible(true)
+        .from_reader(buf_reader);
+
+    let header = reader
+        .byte_headers()
+        .map_err(|e| AppError::Csv { row: 1, source: e })?;
+    if header.is_empty() {
+        return Err(AppError::EmptyInput);
+    }
+
+    let mut header_map: HashMap<String, usize> = HashMap::with_capacity(header.len());
+    for (idx, field) in header.iter().enumerate() {
+        let name = String::from_utf8_lossy(field).trim().to_string();
+        header_map.insert(name, idx);
+    }
+
+    let mut compiled = Vec::with_capacity(spec.columns.len());
+    let mut col_pos_by_name: HashMap<&str, usize> = HashMap::with_capacity(spec.columns.len());
+    for (pos, col) in spec.columns.iter().enumerate() {
+        let Some(&csv_index) = header_map.get(&col.name) else {
+            return Err(AppError::MissingColumn {
+                column: col.name.clone(),
+            });
+        };
+        let regex = match &col.regex {
+            Some(pat) => Some(Regex::new(pat).map_err(|source| AppError::InvalidRegex {
+                column: col.name.clone(),
+                source,
+            })?),
+            None => None,
+        };
+        col_pos_by_name.insert(col.name.as_str(), pos);
+        compiled.push(CompiledColumn {
+            spec: col.clone(),
+            csv_index,
+            regex,
+        });
+    }
+
+    let dedup_positions: Vec<usize> = spec
+        .dedup
+        .keys
+        .iter()
+        .filter_map(|k| col_pos_by_name.get(k.as_str()).copied())
+        .collect();
+
+    let mut deduper = DynamicDeduper::from_spec(spec)?;
+    let mut record = ByteRecord::new();
+    let mut key_buf = Vec::with_capacity(128);
+    let mut raw_row = String::with_capacity(256);
+    let mut values: Vec<Value> = Vec::with_capacity(compiled.len());
+
+    let mut sampled_rows = 0u64;
+    let mut clean_count = 0u64;
+    let mut duplicate_count = 0u64;
+    let mut invalid_count = 0u64;
+    let mut sample_clean = Vec::new();
+    let mut sample_errors = Vec::new();
+    let mut row_number = 1u64;
+
+    while sampled_rows < max_rows
+        && reader
+            .read_byte_record(&mut record)
+            .map_err(|e| AppError::Csv {
+                row: row_number + 1,
+                source: e,
+            })?
+    {
+        row_number += 1;
+        sampled_rows += 1;
+        values.clear();
+
+        let mut row_err: Option<String> = None;
+        for col in &compiled {
+            let Some(bytes) = record.get(col.csv_index) else {
+                row_err = Some(format!("missing_column_{}", col.spec.name));
+                break;
+            };
+            let Ok(raw_str) = std::str::from_utf8(bytes) else {
+                row_err = Some("invalid_utf8".to_string());
+                break;
+            };
+            match validate_column(col, raw_str) {
+                Ok(val) => values.push(val),
+                Err(reason) => {
+                    row_err = Some(reason);
+                    break;
+                }
+            }
+        }
+
+        if let Some(reason) = row_err {
+            invalid_count += 1;
+            if sample_errors.len() < 10 {
+                format_raw_row(&record, &mut raw_row);
+                sample_errors.push(PreviewError {
+                    row_number,
+                    error_reason: reason,
+                    raw_row: raw_row.clone(),
+                });
+            }
+            continue;
+        }
+
+        if !dedup_positions.is_empty() {
+            key_buf.clear();
+            for (idx, &pos) in dedup_positions.iter().enumerate() {
+                if idx > 0 {
+                    key_buf.push(b'|');
+                }
+                let cell = value_to_csv_cell(&values[pos]);
+                key_buf.extend_from_slice(cell.as_bytes());
+            }
+            if !deduper.check_and_insert(&key_buf) {
+                duplicate_count += 1;
+                continue;
+            }
+        }
+
+        clean_count += 1;
+        if sample_clean.len() < 5 {
+            let mut obj = Map::with_capacity(compiled.len());
+            for (idx, col) in compiled.iter().enumerate() {
+                obj.insert(col.spec.out_key().to_string(), values[idx].clone());
+            }
+            sample_clean.push(Value::Object(obj));
+        }
+    }
+
+    Ok(PreviewResult {
+        pipeline: spec.name.clone(),
+        sampled_rows,
+        clean_count,
+        duplicate_count,
+        invalid_count,
+        sample_clean,
+        sample_errors,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_output_record(
     compiled: &[CompiledColumn],
