@@ -1,990 +1,1140 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <title>FluxEngine — Streaming CSV Cleaning &amp; Quarantine Platform</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FluxEngine — High-Throughput CSV Sanitization Pipeline</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
-      color-scheme: light dark;
-
-      /* Palette tokens with safe fallbacks for older browsers without light-dark() */
-      --bg-l: #f6f8fb;
-      --bg-d: #080c14;
-      --surface-l: #ffffff;
-      --surface-d: #0f1623;
-      --surface-alt-l: #f0f3f8;
-      --surface-alt-d: #141d2e;
-      --border-l: #d3dbe7;
-      --border-d: #233047;
-      --text-l: #0f172a;
-      --text-d: #e8eef8;
-      --muted-l: #475569;
-      --muted-d: #91a3be;
-      --accent-l: #2563eb;
-      --accent-d: #4f8cff;
-      --accent-hover-l: #1d4ed8;
-      --accent-hover-d: #3b7bff;
-      --ok-l: #15803d;
-      --ok-d: #34d399;
-      --warn-l: #b45309;
-      --warn-d: #fbbf24;
-      --err-l: #b91c1c;
-      --err-d: #f87171;
-      --scroll-track-l: #e5e9f0;
-      --scroll-track-d: #0e1522;
-      --scroll-thumb-l: #64748b;
-      --scroll-thumb-d: #51627e;
-
-      --bg: var(--bg-l);
-      --surface: var(--surface-l);
-      --surface-alt: var(--surface-alt-l);
-      --border: var(--border-l);
-      --text: var(--text-l);
-      --muted: var(--muted-l);
-      --accent: var(--accent-l);
-      --accent-hover: var(--accent-hover-l);
-      --ok: var(--ok-l);
-      --warn: var(--warn-l);
-      --err: var(--err-l);
-      --scroll-track: var(--scroll-track-l);
-      --scroll-thumb: var(--scroll-thumb-l);
-
-      --radius: 14px;
-      --radius-sm: 9px;
-      --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.06);
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --bg-paper: #F3F1EB;
+      --bg-paper-alt: #EAE6DC;
+      --bg-obsidian: #0B0D11;
+      --bg-obsidian-elev: #131720;
+      --ink: #111317;
+      --ink-muted: #525761;
+      --line: #D4CFC3;
+      --line-dark: #232936;
+      --accent: #FF4800;
+      --accent-blue: #1D5BFF;
+      --ok: #10B981;
+      --warn: #F59E0B;
+      --bad: #EF4444;
+      --font-sans: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     }
 
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: var(--bg-d);
-        --surface: var(--surface-d);
-        --surface-alt: var(--surface-alt-d);
-        --border: var(--border-d);
-        --text: var(--text-d);
-        --muted: var(--muted-d);
-        --accent: var(--accent-d);
-        --accent-hover: var(--accent-hover-d);
-        --ok: var(--ok-d);
-        --warn: var(--warn-d);
-        --err: var(--err-d);
-        --scroll-track: var(--scroll-track-d);
-        --scroll-thumb: var(--scroll-thumb-d);
-        --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 14px 40px rgba(0, 0, 0, 0.35);
-      }
-    }
-
-    @supports (color: light-dark(white, black)) {
-      :root {
-        --bg: light-dark(var(--bg-l), var(--bg-d));
-        --surface: light-dark(var(--surface-l), var(--surface-d));
-        --surface-alt: light-dark(var(--surface-alt-l), var(--surface-alt-d));
-        --border: light-dark(var(--border-l), var(--border-d));
-        --text: light-dark(var(--text-l), var(--text-d));
-        --muted: light-dark(var(--muted-l), var(--muted-d));
-        --accent: light-dark(var(--accent-l), var(--accent-d));
-        --accent-hover: light-dark(var(--accent-hover-l), var(--accent-hover-d));
-        --ok: light-dark(var(--ok-l), var(--ok-d));
-        --warn: light-dark(var(--warn-l), var(--warn-d));
-        --err: light-dark(var(--err-l), var(--err-d));
-        --scroll-track: light-dark(var(--scroll-track-l), var(--scroll-track-d));
-        --scroll-thumb: light-dark(var(--scroll-thumb-l), var(--scroll-thumb-d));
-      }
-    }
-
-    :root[data-theme="dark"] { color-scheme: dark; }
-    :root[data-theme="light"] { color-scheme: light; }
-
-    * { box-sizing: border-box; }
-    html {
-      scroll-behavior: smooth;
-      accent-color: var(--accent);
-      scrollbar-color: var(--scroll-thumb) var(--scroll-track);
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
 
     body {
-      margin: 0;
-      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      background-color: var(--bg);
-      background-image:
-        radial-gradient(900px 420px at 18% -8%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 65%),
-        radial-gradient(760px 380px at 88% -6%, color-mix(in oklab, var(--ok) 11%, transparent), transparent 65%);
-      color: var(--text);
+      background-color: var(--bg-paper);
+      color: var(--ink);
+      font-family: var(--font-sans);
       line-height: 1.5;
-      min-height: 100dvh;
       -webkit-font-smoothing: antialiased;
+      background-image:
+        linear-gradient(to right, rgba(17, 19, 23, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(17, 19, 23, 0.035) 1px, transparent 1px);
+      background-size: 48px 48px;
     }
 
-    a { color: inherit; }
-    button:focus-visible, a:focus-visible, .dropzone:focus-visible, [tabindex]:focus-visible {
+    a { color: inherit; text-decoration: none; }
+    button:focus-visible, a:focus-visible, select:focus-visible, .dropzone:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
-    /* Navigation Bar */
-    .navbar {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      background: color-mix(in oklab, var(--bg) 82%, transparent);
-      border-bottom: 1px solid var(--border);
-    }
-    .nav-inner {
-      max-width: 1120px;
+    .container {
+      max-width: 1320px;
       margin: 0 auto;
-      padding: 0.75rem 1.25rem;
+      border-left: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      background: rgba(243, 241, 235, 0.78);
+      backdrop-filter: blur(4px);
+    }
+
+    /* ---------- Top Telemetry Ticker ---------- */
+    .sys-bar {
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      gap: 1rem;
+      align-items: center;
+      padding: 8px 24px;
+      border-bottom: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      background: var(--bg-paper-alt);
+      flex-wrap: wrap;
+      gap: 8px;
     }
-    .brand {
+    .sys-live {
       display: inline-flex;
       align-items: center;
-      gap: 0.65rem;
-      text-decoration: none;
-      font-weight: 700;
-      font-size: 1.05rem;
-      letter-spacing: -0.02em;
-    }
-    .brand-mark {
-      width: 32px;
-      height: 32px;
-      border-radius: 9px;
-      display: grid;
-      place-items: center;
-      background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent) 55%, var(--ok)));
-      color: #ffffff;
-      flex-shrink: 0;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 0.25rem;
-    }
-    .nav-link {
-      text-decoration: none;
-      color: var(--muted);
-      font-size: 0.88rem;
-      font-weight: 500;
-      padding: 0.4rem 0.7rem;
-      border-radius: 7px;
-      transition: background 0.15s ease, color 0.15s ease;
-    }
-    .nav-link:hover { color: var(--text); background: var(--surface-alt); }
-    .nav-actions { display: flex; align-items: center; gap: 0.6rem; }
-    .health-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-      font-size: 0.78rem;
+      gap: 8px;
+      color: var(--ink);
       font-weight: 600;
-      padding: 0.3rem 0.65rem;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
     }
-    .dot {
+    .pulse-dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: var(--muted);
+      background: var(--ok);
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: pulse 2s infinite;
     }
-    .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 22%, transparent); }
-    .dot.err { background: var(--err); }
-    .icon-btn {
-      display: inline-flex;
+    .pulse-dot.err { background: var(--bad); animation: none; }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); }
+      70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    /* ---------- Header / Nav ---------- */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
       align-items: center;
-      justify-content: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(243, 241, 235, 0.94);
+      backdrop-filter: blur(12px);
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 20px;
+      letter-spacing: -0.03em;
+    }
+    .brand-mark {
       width: 34px;
       height: 34px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      cursor: pointer;
+      border-radius: 7px;
+      background: var(--ink);
+      color: var(--bg-paper);
+      display: grid;
+      place-items: center;
+      position: relative;
+      overflow: hidden;
     }
-    .icon-btn:hover { background: var(--surface-alt); }
+    .brand-mark::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(29,91,255,0.45), transparent 60%);
+    }
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    nav a {
+      color: var(--ink-muted);
+      transition: color 0.15s ease;
+      position: relative;
+    }
+    nav a:hover { color: var(--ink); }
+    nav a::after {
+      content: "";
+      position: absolute;
+      left: 0; bottom: -4px;
+      width: 0; height: 2px;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+    nav a:hover::after { width: 100%; }
 
-    /* Container & Hero */
-    .container { max-width: 1120px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; }
+    .nav-cta {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 10px 16px;
+      background: var(--ink);
+      color: var(--bg-paper);
+      border: 1px solid var(--ink);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav-cta:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    /* ---------- Hero Split Grid ---------- */
     .hero {
       display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
-      gap: 1.5rem;
-      align-items: end;
-      margin-bottom: 2rem;
-    }
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      font-size: 0.78rem;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--accent);
-      margin-bottom: 0.6rem;
-    }
-    h1 {
-      margin: 0;
-      font-size: clamp(1.9rem, 3.6vw, 2.75rem);
-      line-height: 1.1;
-      letter-spacing: -0.035em;
+      grid-template-columns: 1.02fr 0.98fr;
+      border-bottom: 1px solid var(--line);
     }
     .hero-copy {
-      margin: 0.8rem 0 0;
-      color: var(--muted);
-      font-size: 1rem;
-      max-width: 56ch;
-    }
-    .kpi-strip {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 0.65rem;
-    }
-    .kpi {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 0.8rem 0.9rem;
-      box-shadow: var(--shadow);
-    }
-    .kpi-val {
-      font-size: 1.18rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      font-variant-numeric: tabular-nums;
-    }
-    .kpi-lbl {
-      font-size: 0.74rem;
-      color: var(--muted);
-      margin-top: 0.1rem;
-    }
-
-    /* Section Cards */
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 1.4rem;
-      box-shadow: var(--shadow);
-      margin-bottom: 1.4rem;
-    }
-    .panel-head {
+      padding: 58px 40px 48px 32px;
+      border-right: 1px solid var(--line);
       display: flex;
+      flex-direction: column;
       justify-content: space-between;
-      align-items: center;
-      gap: 1rem;
-      margin-bottom: 1rem;
+      gap: 32px;
     }
-    .panel-title { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.015em; }
-    .panel-sub { margin: 0.15rem 0 0; font-size: 0.86rem; color: var(--muted); }
-
-    /* Step Label */
-    .step-label {
-      font-size: 0.78rem;
+    .stack-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 12px;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
-      margin: 0 0 0.6rem;
+      letter-spacing: 0.08em;
+      color: var(--accent-blue);
+      border: 1px solid rgba(29, 91, 255, 0.3);
+      background: rgba(29, 91, 255, 0.06);
+      padding: 6px 12px;
+      width: fit-content;
     }
-
-    /* Preset Grid */
-    .preset-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 0.65rem;
-      margin-bottom: 1rem;
-    }
-    .preset-card {
-      text-align: left;
-      background: var(--surface-alt);
-      border: 1.5px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 0.85rem 0.95rem;
-      color: var(--text);
-      cursor: pointer;
-      transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
-    }
-    .preset-card:hover { border-color: color-mix(in oklab, var(--accent) 60%, var(--border)); }
-    .preset-card[aria-pressed="true"] {
-      border-color: var(--accent);
-      background: color-mix(in oklab, var(--accent) 10%, var(--surface));
-    }
-    .preset-name {
+    h1 {
+      font-size: clamp(2.5rem, 4.6vw, 4.25rem);
+      line-height: 0.98;
+      letter-spacing: -0.04em;
       font-weight: 700;
-      font-size: 0.92rem;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.4rem;
+      margin-top: 20px;
     }
-    .preset-desc { font-size: 0.8rem; color: var(--muted); margin: 0.3rem 0 0; line-height: 1.4; }
-    .preset-meta {
+    h1 .serif-accent {
+      font-family: var(--font-serif);
+      font-style: italic;
+      font-weight: 400;
+      color: var(--accent);
+      letter-spacing: -0.01em;
+    }
+    .hero-sub {
+      margin-top: 20px;
+      font-size: 16.5px;
+      line-height: 1.6;
+      color: var(--ink-muted);
+      max-width: 54ch;
+    }
+    .hero-sub strong { color: var(--ink); font-weight: 600; }
+    .hero-actions {
       display: flex;
       flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 28px;
+    }
+    .btn-primary {
+      display: inline-flex;
       align-items: center;
-      gap: 0.45rem;
-      margin-bottom: 1.15rem;
-      padding: 0.6rem 0.8rem;
-      border-radius: var(--radius-sm);
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      font-size: 0.8rem;
+      gap: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-family: var(--font-sans);
+      font-weight: 600;
+      font-size: 15px;
+      padding: 13px 22px;
+      border: 1px solid var(--accent);
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease;
     }
-    .schema-label { color: var(--muted); font-weight: 600; margin-right: 0.25rem; }
-    .col-chip {
+    .btn-primary:hover:not(:disabled) {
+      background: #E03F00;
+      transform: translateY(-1px);
+    }
+    .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: transparent;
+      color: var(--ink);
       font-family: var(--font-mono);
-      font-size: 0.75rem;
-      padding: 0.15rem 0.45rem;
-      border-radius: 6px;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 13px 18px;
+      border: 1px solid var(--ink);
+      cursor: pointer;
+      transition: background 0.15s ease;
     }
+    .btn-secondary:hover:not(:disabled) { background: var(--bg-paper-alt); }
+    .btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
 
-    /* Dropzone */
+    .hero-footnote {
+      display: flex;
+      gap: 22px;
+      padding-top: 22px;
+      border-top: 1px dashed var(--line);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      flex-wrap: wrap;
+    }
+    .hero-footnote span b { color: var(--ink); }
+
+    /* ---------- Real Obsidian Pipeline Console ---------- */
+    .simulator-panel {
+      background: var(--bg-obsidian);
+      color: #E5E7EB;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .sim-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--line-dark);
+      padding-bottom: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .sim-title {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #9CA3AF;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .sim-preset-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .preset-chip {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 7px 10px;
+      border: 1px solid var(--line-dark);
+      background: var(--bg-obsidian-elev);
+      color: #9CA3AF;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .preset-chip.active {
+      border-color: var(--accent);
+      color: #fff;
+      background: rgba(255, 72, 0, 0.14);
+    }
+    .preset-headers {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: #9CA3AF;
+      background: #06070A;
+      border: 1px solid var(--line-dark);
+      padding: 7px 10px;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .preset-headers b { color: #93C5FD; }
+
     .dropzone {
-      border: 2px dashed var(--border);
-      border-radius: var(--radius);
-      padding: 2rem 1.25rem;
+      border: 1.5px dashed #374151;
+      background: #06070A;
+      padding: 18px 14px;
       text-align: center;
       cursor: pointer;
-      background: color-mix(in oklab, var(--surface-alt) 60%, transparent);
       transition: border-color 0.15s ease, background 0.15s ease;
     }
     .dropzone:hover, .dropzone.drag {
       border-color: var(--accent);
-      background: color-mix(in oklab, var(--accent) 8%, var(--surface-alt));
+      background: rgba(255, 72, 0, 0.06);
     }
-    .dz-icon {
-      width: 44px;
-      height: 44px;
-      margin: 0 auto 0.65rem;
-      border-radius: 12px;
-      display: grid;
-      place-items: center;
-      background: color-mix(in oklab, var(--accent) 14%, transparent);
-      color: var(--accent);
-    }
-    .dz-title { margin: 0; font-weight: 600; font-size: 0.98rem; }
-    .dz-hint { margin: 0.25rem 0 0; font-size: 0.82rem; color: var(--muted); }
-    .file-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      margin-top: 0.85rem;
-      padding: 0.35rem 0.7rem;
-      border-radius: 999px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      font-size: 0.82rem;
-      font-weight: 600;
-    }
-    .file-clear {
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      cursor: pointer;
-      font-size: 1rem;
-      line-height: 1;
-      padding: 0 0.15rem;
-    }
-    .file-clear:hover { color: var(--err); }
+    .dz-main { font-size: 13px; font-weight: 600; color: #F3F4F6; }
+    .dz-sub { font-family: var(--font-mono); font-size: 11px; color: #9CA3AF; margin-top: 4px; }
 
-    /* Buttons */
-    .action-bar {
+    .console-actions {
       display: flex;
+      gap: 8px;
       flex-wrap: wrap;
-      align-items: center;
-      gap: 0.7rem;
-      margin-top: 1.1rem;
     }
-    .btn {
-      font: inherit;
-      font-size: 0.9rem;
+    .sim-run-btn {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
       font-weight: 600;
-      border-radius: var(--radius-sm);
-      padding: 0.62rem 1.05rem;
-      border: 1px solid var(--border);
-      background: var(--surface-alt);
-      color: var(--text);
-      cursor: pointer;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
-      transition: background 0.15s ease, border-color 0.15s ease;
-    }
-    .btn:hover:not(:disabled) { background: var(--border); }
-    .btn.primary {
+      padding: 8px 14px;
       background: var(--accent);
-      border-color: var(--accent);
-      color: #ffffff;
+      color: #fff;
+      border: 1px solid var(--accent);
+      cursor: pointer;
+      flex: 1;
+      min-width: 140px;
     }
-    .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
-    .btn.ok { border-color: var(--ok); color: var(--ok); background: color-mix(in oklab, var(--ok) 10%, transparent); }
-    .btn.err { border-color: var(--err); color: var(--err); background: color-mix(in oklab, var(--err) 10%, transparent); }
-    .btn.sm { padding: 0.36rem 0.7rem; font-size: 0.8rem; }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .action-note { font-size: 0.8rem; color: var(--muted); margin-left: auto; }
-
-    /* Live Results */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: 0.75rem;
-    }
-    .stat-box {
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      padding: 0.85rem 0.95rem;
-      background: var(--surface-alt);
-    }
-    .stat-lbl { font-size: 0.73rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-    .stat-val { font-size: 1.55rem; font-weight: 700; margin-top: 0.2rem; font-variant-numeric: tabular-nums; letter-spacing: -0.025em; }
-    .ok-txt { color: var(--ok); }
-    .warn-txt { color: var(--warn); }
-    .err-txt { color: var(--err); }
-
-    .ratio-bar {
-      display: flex;
-      height: 10px;
-      border-radius: 999px;
-      overflow: hidden;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      margin-top: 1rem;
-    }
-    .ratio-seg { height: 100%; transition: width 0.25s ease; }
-    .ratio-seg.ok { background: var(--ok); }
-    .ratio-seg.warn { background: var(--warn); }
-    .ratio-seg.err { background: var(--err); }
-    .ratio-legend {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1rem;
-      margin-top: 0.5rem;
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
-    .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.35rem; }
-
-    /* Status Badges (icon + text — never color alone) */
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      font-size: 0.76rem;
-      font-weight: 600;
-      padding: 0.2rem 0.55rem;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      white-space: nowrap;
-    }
-    .badge.completed { color: var(--ok); border-color: color-mix(in oklab, var(--ok) 45%, var(--border)); background: color-mix(in oklab, var(--ok) 12%, transparent); }
-    .badge.running, .badge.queued { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 45%, var(--border)); background: color-mix(in oklab, var(--warn) 12%, transparent); }
-    .badge.failed { color: var(--err); border-color: color-mix(in oklab, var(--err) 45%, var(--border)); background: color-mix(in oklab, var(--err) 12%, transparent); }
-
-    /* Responsive Accessible Table */
-    .table-wrapper {
-      overflow: auto;
-      max-inline-size: 100%;
-      max-block-size: min(420px, 65vh);
-      container-type: inline-size;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-    }
-    table {
-      width: 100%;
-      border-collapse: separate;
-      border-spacing: 0;
-      font-size: 0.86rem;
-    }
-    thead {
-      position: sticky;
-      inset-block-start: 0;
-      z-index: 2;
-      background: var(--surface-alt);
-    }
-    th, td {
-      padding: 0.68rem 0.85rem;
-      text-align: left;
-      border-bottom: 1px solid var(--border);
-      white-space: nowrap;
-    }
-    thead th {
-      font-size: 0.75rem;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--muted);
-    }
-    tbody th {
-      position: sticky;
-      inset-inline-start: 0;
-      z-index: 1;
-      background: var(--surface);
+    .sim-run-btn:hover:not(:disabled) { background: #E03F00; }
+    .sim-run-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .sim-ghost-btn {
       font-family: var(--font-mono);
-      font-weight: 600;
-      font-size: 0.8rem;
-    }
-    tbody tr:last-child th, tbody tr:last-child td { border-bottom: none; }
-    tbody tr:hover th, tbody tr:hover td { background: var(--surface-alt); }
-    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-    .artifact-links { display: inline-flex; gap: 0.45rem; align-items: center; }
-    .empty-row { text-align: center; color: var(--muted); padding: 1.5rem; }
-
-    @container (width < 600px) {
-      table, thead, tbody, tr, th, td { display: block; }
-      thead { display: none; }
-      tbody tr {
-        margin-block-end: 0.75rem;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        overflow: hidden;
-      }
-      tbody th {
-        position: sticky;
-        inset-block-start: 0;
-        background: var(--surface-alt);
-      }
-      td { white-space: normal; display: flex; justify-content: space-between; gap: 0.75rem; }
-      table {
-        --label-2: "Preset";
-        --label-3: "Status";
-        --label-4: "Clean / Dup / Err";
-        --label-5: "Speed";
-        --label-6: "Artifacts";
-      }
-      td:nth-child(2)::before { content: var(--label-2); color: var(--muted); font-weight: 600; }
-      td:nth-child(3)::before { content: var(--label-3); color: var(--muted); font-weight: 600; }
-      td:nth-child(4)::before { content: var(--label-4); color: var(--muted); font-weight: 600; }
-      td:nth-child(5)::before { content: var(--label-5); color: var(--muted); font-weight: 600; }
-      td:nth-child(6)::before { content: var(--label-6); color: var(--muted); font-weight: 600; }
-    }
-
-    /* Code / API Tabs */
-    .tab-row { display: flex; gap: 0.4rem; margin-bottom: 0.65rem; align-items: center; }
-    .tab-btn {
-      font: inherit;
-      font-size: 0.8rem;
-      font-weight: 600;
-      padding: 0.35rem 0.75rem;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--surface-alt);
-      color: var(--muted);
+      font-size: 11.5px;
+      padding: 8px 12px;
+      background: var(--bg-obsidian-elev);
+      color: #D1D5DB;
+      border: 1px solid var(--line-dark);
       cursor: pointer;
     }
-    .tab-btn[aria-selected="true"] {
-      color: var(--text);
-      border-color: var(--accent);
-      background: color-mix(in oklab, var(--accent) 12%, var(--surface));
-    }
-    pre.code {
-      margin: 0;
-      padding: 1rem;
-      border-radius: var(--radius-sm);
-      background: var(--bg);
-      border: 1px solid var(--border);
+    .sim-ghost-btn:hover:not(:disabled) { border-color: var(--accent-blue); color: #fff; }
+    .sim-ghost-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .sim-stream-box {
+      background: #06070A;
+      border: 1px solid var(--line-dark);
+      padding: 12px;
       font-family: var(--font-mono);
-      font-size: 0.8rem;
-      line-height: 1.55;
-      overflow-x: auto;
-      max-height: 300px;
+      font-size: 11px;
+      line-height: 1.6;
+      min-height: 132px;
+      max-height: 170px;
+      overflow-y: auto;
+    }
+    .log-row {
+      display: grid;
+      grid-template-columns: 82px 1fr auto;
+      gap: 8px;
+      padding: 4px 4px;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      align-items: center;
+    }
+    .badge {
+      font-size: 9.5px;
+      font-weight: 600;
+      padding: 2px 5px;
+      text-align: center;
+      letter-spacing: 0.04em;
+    }
+    .badge-ok { background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.35); }
+    .badge-dedup { background: rgba(245,158,11,0.15); color: #FBBF24; border: 1px solid rgba(245,158,11,0.35); }
+    .badge-quarantine { background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.35); }
+    .badge-info { background: rgba(29,91,255,0.18); color: #93C5FD; border: 1px solid rgba(29,91,255,0.38); }
+    .row-meta { color: #6B7280; font-size: 10px; }
+
+    .sim-counters {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .sim-stat {
+      background: var(--bg-obsidian-elev);
+      border: 1px solid var(--line-dark);
+      padding: 9px 10px;
+    }
+    .sim-stat-label {
+      font-family: var(--font-mono);
+      font-size: 9.5px;
+      color: #9CA3AF;
+      text-transform: uppercase;
+    }
+    .sim-stat-val {
+      font-family: var(--font-mono);
+      font-size: 17px;
+      font-weight: 600;
+      margin-top: 2px;
+      color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+    .sim-downloads {
+      display: flex;
+      gap: 8px;
+    }
+    .sim-dl {
+      flex: 1;
+      text-align: center;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 7px 10px;
+      border: 1px solid;
+    }
+    .sim-dl.ok { color: #34D399; border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.1); }
+    .sim-dl.err { color: #F87171; border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.1); }
+
+    /* ---------- Metrics Ribbon ---------- */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-bottom: 1px solid var(--line);
+    }
+    .metric-cell {
+      padding: 34px 28px;
+      border-right: 1px solid var(--line);
+      transition: background 0.2s ease;
+    }
+    .metric-cell:last-child { border-right: none; }
+    .metric-cell:hover { background: var(--bg-paper-alt); }
+    .metric-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+    }
+    .metric-num {
+      font-size: clamp(2rem, 3vw, 2.85rem);
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      margin: 10px 0 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .metric-desc { font-size: 13.5px; color: var(--ink-muted); }
+
+    /* ---------- Section Headers ---------- */
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 46px 32px 26px;
+      border-bottom: 1px solid var(--line);
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .sec-kicker {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--accent);
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-size: clamp(1.75rem, 2.9vw, 2.45rem);
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    .sec-note { max-width: 44ch; font-size: 14px; color: var(--ink-muted); }
+
+    /* ---------- 4-Stage Pipeline ---------- */
+    .pipeline-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-bottom: 1px solid var(--line);
+    }
+    .stage-card {
+      padding: 30px 26px;
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 22px;
+      transition: background 0.2s ease;
+    }
+    .stage-card:last-child { border-right: none; }
+    .stage-card:hover { background: #ECE8DE; }
+    .stage-num {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent-blue);
+      display: flex;
+      justify-content: space-between;
+    }
+    .stage-card h3 { font-size: 19.5px; letter-spacing: -0.02em; margin: 12px 0 9px; }
+    .stage-card p { font-size: 13.8px; color: var(--ink-muted); line-height: 1.58; }
+    .stage-spec {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding-top: 13px;
+      border-top: 1px dashed var(--line);
+      color: var(--ink);
     }
 
-    .footer {
-      text-align: center;
-      color: var(--muted);
-      font-size: 0.82rem;
-      padding-top: 1rem;
+    /* ---------- Jobs & Quarantine Inspector ---------- */
+    .jobs-wrap {
+      display: grid;
+      grid-template-columns: 1.28fr 0.72fr;
+      border-bottom: 1px solid var(--line);
+    }
+    .jobs-table-wrap {
+      padding: 24px 32px;
+      border-right: 1px solid var(--line);
+      overflow-x: auto;
+    }
+    .table-tools {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th {
+      text-align: left;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      padding: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    td {
+      padding: 12px 10px;
+      border-bottom: 1px solid var(--line);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    tr.job-row { cursor: pointer; transition: background 0.15s ease; }
+    tr.job-row:hover, tr.job-row.selected { background: var(--bg-paper-alt); }
+    .status-pill {
+      display: inline-block;
+      padding: 3px 8px;
+      font-size: 10px;
+      font-weight: 600;
+      border: 1px solid;
+      text-transform: uppercase;
+    }
+    .st-completed { color: #047857; border-color: #10B981; background: rgba(16,185,129,0.1); }
+    .st-running, .st-queued { color: #B45309; border-color: #F59E0B; background: rgba(245,158,11,0.12); }
+    .st-failed { color: #B91C1C; border-color: #EF4444; background: rgba(239,68,68,0.1); }
+
+    .quarantine-drawer {
+      background: var(--bg-obsidian);
+      color: #E5E7EB;
+      padding: 26px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .q-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #F87171;
+    }
+    .q-box {
+      background: #06070A;
+      border: 1px solid var(--line-dark);
+      padding: 14px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.6;
+      color: #D1D5DB;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      max-height: 220px;
+      overflow-y: auto;
+      margin-top: 10px;
+    }
+
+    /* ---------- API Section ---------- */
+    .api-section {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+      border-bottom: 1px solid var(--line);
+    }
+    .api-info {
+      padding: 40px 32px;
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 16px;
+    }
+    .api-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .api-tab {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 8px 14px;
+      border: 1px solid var(--line);
+      background: transparent;
+      cursor: pointer;
+      color: var(--ink-muted);
+    }
+    .api-tab.active {
+      background: var(--ink);
+      color: var(--bg-paper);
+      border-color: var(--ink);
+    }
+    .code-pane {
+      background: var(--bg-obsidian);
+      color: #E5E7EB;
+      padding: 28px 32px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .code-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #9CA3AF;
+    }
+    .copy-btn {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 5px 10px;
+      background: var(--bg-obsidian-elev);
+      color: #fff;
+      border: 1px solid var(--line-dark);
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--accent); }
+    pre {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      overflow-x: auto;
+      color: #D1D5DB;
+    }
+
+    footer {
+      padding: 26px 32px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
     }
     .hidden { display: none !important; }
-    .sr-only {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
 
-    @media (max-width: 820px) {
-      .hero { grid-template-columns: 1fr; }
-      .nav-links { display: none; }
-      .action-note { margin-left: 0; }
+    @media (max-width: 1024px) {
+      .hero, .jobs-wrap, .api-section { grid-template-columns: 1fr; }
+      .hero-copy, .jobs-table-wrap, .api-info { border-right: none; border-bottom: 1px solid var(--line); }
+      .metrics-grid, .pipeline-grid { grid-template-columns: repeat(2, 1fr); }
+      .metric-cell:nth-child(2n), .stage-card:nth-child(2n) { border-right: none; }
+      .metric-cell, .stage-card { border-bottom: 1px solid var(--line); }
     }
-
-    @media (prefers-reduced-motion: reduce) {
-      * { transition: none !important; scroll-behavior: auto !important; }
-    }
-
-    @media (forced-colors: active) {
-      .panel, .preset-card, .btn, .badge, .table-wrapper { border-color: CanvasText; }
+    @media (max-width: 640px) {
+      nav { display: none; }
+      .metrics-grid, .pipeline-grid, .sim-counters, .sim-preset-row { grid-template-columns: 1fr; }
+      .metric-cell, .stage-card { border-right: none; }
+      .hero-copy { padding: 36px 20px; }
     }
   </style>
 </head>
 <body>
-  <header class="navbar">
-    <div class="nav-inner">
-      <a class="brand" href="/">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-          </svg>
-        </span>
-        <span>FluxEngine</span>
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a class="nav-link" href="#pipeline">Pipeline</a>
-        <a class="nav-link" href="#history">Jobs</a>
-        <a class="nav-link" href="#api">API</a>
-        <a class="nav-link" href="/metrics">Metrics</a>
-      </nav>
-      <div class="nav-actions">
-        <span id="healthPill" class="health-pill" aria-live="polite">
-          <span id="healthDot" class="dot"></span>
-          <span id="healthText">Checking</span>
-        </span>
-        <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle color theme" title="Toggle light/dark theme">
-          <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="5" />
-            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-          </svg>
-        </button>
-      </div>
-    </div>
-  </header>
 
-  <main class="container">
+  <div class="container">
+    <!-- Top System Bar -->
+    <div class="sys-bar">
+      <div class="sys-live">
+        <span class="pulse-dot" id="healthDot"></span>
+        <span id="healthText">FLUXENGINE v0.1 // CHECKING DAEMON...</span>
+      </div>
+      <div>VERIFIED BENCHMARK: 1,000,000 ROWS IN 1.40s // 17.68 MB RSS</div>
+    </div>
+
+    <!-- Header -->
+    <header>
+      <a href="#" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="position:relative;z-index:1;">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+        </span>
+        FluxEngine
+      </a>
+      <nav aria-label="Primary">
+        <a href="#pipeline">Pipeline</a>
+        <a href="#jobs">Jobs</a>
+        <a href="#api">API</a>
+        <a href="/metrics">Metrics</a>
+      </nav>
+      <a href="#api" class="nav-cta">View API →</a>
+    </header>
+
+    <!-- Hero + Real Live Upload Console -->
     <section class="hero">
-      <div>
-        <div class="eyebrow">Rust · Tokio · Redis Streams · PostgreSQL</div>
-        <h1>Clean messy CSVs before they break your database.</h1>
-        <p class="hero-copy">
-          Stream huge uploads straight to disk, redact sensitive PII, deduplicate with 64-bit hashes or O(1) Bloom filters, and quarantine every bad row into a downloadable dead-letter report.
+      <div class="hero-copy">
+        <div>
+          <div class="stack-pill">RUST · TOKIO · REDIS STREAMS · POSTGRESQL</div>
+          <h1>
+            Clean messy CSVs before they <span class="serif-accent">break</span> your database.
+          </h1>
+          <p class="hero-sub">
+            Stream large uploads <strong>straight to disk</strong> without RAM spikes, redact sensitive PII in flight, deduplicate with <strong>64-bit xxh3 hashes or O(1) Bloom filters</strong>, and quarantine every bad row into a downloadable <code>errors.csv</code>.
+          </p>
+          <div class="hero-actions">
+            <button class="btn-primary" type="button" id="heroDemoBtn">
+              ⚡ Try Live Demo Stream
+            </button>
+            <a href="#pipeline" class="btn-secondary">Inspect 4-Stage Pipeline</a>
+          </div>
+        </div>
+
+        <div class="hero-footnote">
+          <span><b>Disk-Streamed:</b> Reusable ByteRecord</span>
+          <span><b>Durable:</b> Redis Streams + Postgres</span>
+          <span><b>Safe:</b> Zero .unwrap() in src/</span>
+        </div>
+      </div>
+
+      <!-- Real Obsidian Pipeline Console -->
+      <div class="simulator-panel">
+        <div class="sim-header">
+          <div class="sim-title">
+            <span class="pulse-dot"></span> LIVE PIPELINE CONSOLE
+          </div>
+          <button class="sim-ghost-btn" type="button" id="panelDemoBtn">Demo Stream</button>
+        </div>
+
+        <div class="sim-preset-row" role="group" aria-label="Select preset">
+          <button class="preset-chip active" type="button" data-preset="fintech_ledger">fintech_ledger</button>
+          <button class="preset-chip" type="button" data-preset="ecommerce_catalog">ecommerce_catalog</button>
+          <button class="preset-chip" type="button" data-preset="hr_candidates">hr_candidates</button>
+          <button class="preset-chip" type="button" data-preset="ai_rag_prep">ai_rag_prep</button>
+        </div>
+
+        <div class="preset-headers" id="presetHeaders"></div>
+
+        <div id="dropzone" class="dropzone" role="button" tabindex="0">
+          <div class="dz-main" id="dzTitle">Drop a CSV file here, or click to upload</div>
+          <div class="dz-sub" id="dzSub">Streams straight to /data — try examples/sample_fintech_50k.csv</div>
+          <input id="fileInput" type="file" accept=".csv,text/csv" class="hidden" />
+        </div>
+
+        <div class="console-actions">
+          <button class="sim-ghost-btn" type="button" id="previewBtn" disabled>Dry-Run Preview (100)</button>
+          <button class="sim-run-btn" type="button" id="runBtn" disabled>Run Streaming Job →</button>
+        </div>
+
+        <div class="sim-stream-box" id="sim-log"></div>
+
+        <div class="sim-counters">
+          <div class="sim-stat">
+            <div class="sim-stat-label">Total</div>
+            <div class="sim-stat-val" id="cnt-total">0</div>
+          </div>
+          <div class="sim-stat">
+            <div class="sim-stat-label">Clean</div>
+            <div class="sim-stat-val" id="cnt-clean" style="color:var(--ok)">0</div>
+          </div>
+          <div class="sim-stat">
+            <div class="sim-stat-label">Dupes</div>
+            <div class="sim-stat-val" id="cnt-dedup" style="color:var(--warn)">0</div>
+          </div>
+          <div class="sim-stat">
+            <div class="sim-stat-label">Errors</div>
+            <div class="sim-stat-val" id="cnt-quar" style="color:var(--bad)">0</div>
+          </div>
+        </div>
+
+        <div class="sim-downloads hidden" id="dlRow">
+          <a class="sim-dl ok" id="cleanLink" href="#">Download Clean Output</a>
+          <a class="sim-dl err" id="errLink" href="#">Download errors.csv</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Verified Benchmarks -->
+    <section class="metrics-grid" id="metrics">
+      <div class="metric-cell">
+        <div class="metric-tag">1M-Row Throughput</div>
+        <div class="metric-num">715K/s</div>
+        <div class="metric-desc">3.1× faster than Polars eager DF, 6.4× faster than Python csv, 9.2× vs Node.</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-tag">Peak RSS @ 1M Rows</div>
+        <div class="metric-num">17.7 MB</div>
+        <div class="metric-desc">60.6× less RAM than Polars (1.07 GB) and 23.5× less than Node (415 MB).</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-tag">512 MB / 1 vCPU Stress</div>
+        <div class="metric-num">20 / 20</div>
+        <div class="metric-desc">Concurrent 100k-row jobs finished in 6.72s (370.5 MB peak). Node stalled &gt;4m.</div>
+      </div>
+      <div class="metric-cell">
+        <div class="metric-tag">Container Footprint</div>
+        <div class="metric-num">49.1 MB</div>
+        <div class="metric-desc">Multi-stage distroless non-root image with Axum, Tokio, Redis &amp; Postgres.</div>
+      </div>
+    </section>
+
+    <!-- 4-Stage Pipeline Architecture -->
+    <section id="pipeline">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">01 // ARCHITECTURE</div>
+          <h2>Four deterministic stages.<br>Zero database surprises.</h2>
+        </div>
+        <p class="sec-note">
+          Built on Rust &amp; Tokio with strict async/CPU isolation. File parsing runs inside <code>spawn_blocking</code> so uploads and live SSE streams never stall.
         </p>
       </div>
-      <div class="kpi-strip" aria-label="Engine benchmarks">
-        <div class="kpi">
-          <div class="kpi-val">715K/s</div>
-          <div class="kpi-lbl">1M-row throughput</div>
+
+      <div class="pipeline-grid">
+        <div class="stage-card">
+          <div>
+            <div class="stage-num"><span>STAGE 01</span><span>DISK SPOOL</span></div>
+            <h3>Streaming Multipart Ingest</h3>
+            <p>Uploads stream chunk-by-chunk straight to per-job disk directories and parse row-by-row using a reusable <code>csv::ByteRecord</code> buffer.</p>
+          </div>
+          <div class="stage-spec">IO: 256 KB BUF // ZERO FULL-FILE READ</div>
         </div>
-        <div class="kpi">
-          <div class="kpi-val">17.7 MB</div>
-          <div class="kpi-lbl">Peak RSS @ 1M rows</div>
+
+        <div class="stage-card">
+          <div>
+            <div class="stage-num"><span>STAGE 02</span><span>PII GUARD</span></div>
+            <h3>Inline PII Redaction</h3>
+            <p>Pre-compiled <code>LazyLock</code> regex + Luhn checksum validation mask emails, credit cards, phone numbers, and Indian PAN/Aadhaar patterns.</p>
+          </div>
+          <div class="stage-spec">PLUS: HTML STRIP · ISO DATE · CHUNK</div>
         </div>
-        <div class="kpi">
-          <div class="kpi-val">49.1 MB</div>
-          <div class="kpi-lbl">Distroless image</div>
+
+        <div class="stage-card">
+          <div>
+            <div class="stage-num"><span>STAGE 03</span><span>DEDUP ENGINE</span></div>
+            <h3>xxh3, Bloom &amp; Fuzzy</h3>
+            <p>Exact 64-bit <code>xxh3</code> hash sets for strict uniqueness, fixed-memory O(1) Bloom filters for massive scale, or prefix-blocked Jaro-Winkler.</p>
+          </div>
+          <div class="stage-spec">EXACT: ~14B/KEY · BLOOM: O(1) RAM</div>
+        </div>
+
+        <div class="stage-card">
+          <div>
+            <div class="stage-num"><span>STAGE 04</span><span>DURABILITY</span></div>
+            <h3>Quarantine &amp; Persistence</h3>
+            <p>Jobs queue through Redis Streams (<code>XREADGROUP</code> / <code>XAUTOCLAIM</code> / <code>XACK</code>), persist in PostgreSQL, and split clean vs <code>errors.csv</code>.</p>
+          </div>
+          <div class="stage-spec">SINK: REDIS STREAMS + POSTGRESQL</div>
         </div>
       </div>
     </section>
 
-    <section id="pipeline" class="panel" aria-labelledby="pipeline-heading">
-      <div class="panel-head">
+    <!-- Live Jobs & Quarantine Inspector -->
+    <section id="jobs">
+      <div class="sec-head">
         <div>
-          <h2 id="pipeline-heading" class="panel-title">Run a Cleaning Pipeline</h2>
-          <p class="panel-sub">Choose a preset schema, drop a CSV file, preview the first 100 rows, or stream the full batch.</p>
+          <div class="sec-kicker">02 // LIVE JOB TELEMETRY &amp; QUARANTINE</div>
+          <h2>Inspect every rejected row.</h2>
         </div>
+        <p class="sec-note">
+          Backed live by PostgreSQL (<code>GET /v1/jobs</code>). Click any job to inspect its dead-letter <code>errors.csv</code> trace and download artifacts.
+        </p>
       </div>
 
-      <p class="step-label">1. Choose a preset</p>
-      <div id="presetGrid" class="preset-grid" role="group" aria-label="Pipeline presets"></div>
-      <div id="schemaBar" class="preset-meta" aria-live="polite"></div>
-
-      <p class="step-label">2. Upload your CSV</p>
-      <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="dzHint">
-        <div class="dz-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" y1="3" x2="12" y2="15" />
-          </svg>
+      <div class="jobs-wrap">
+        <div class="jobs-table-wrap">
+          <div class="table-tools">
+            <span id="jobCountLabel">Loading jobs from PostgreSQL...</span>
+            <button class="sim-ghost-btn" style="background:var(--ink);color:var(--bg-paper);border-color:var(--ink);" type="button" id="refreshJobsBtn">Refresh</button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Job ID / Preset</th>
+                <th>Rows/sec</th>
+                <th>Clean</th>
+                <th>Dupes</th>
+                <th>Errors</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="jobsBody">
+              <tr><td colspan="6" style="color:var(--ink-muted)">Loading...</td></tr>
+            </tbody>
+          </table>
         </div>
-        <p class="dz-title">Drop your CSV file here, or click to browse</p>
-        <p id="dzHint" class="dz-hint">Streamed chunk-by-chunk to disk — safe for 100MB+ files.</p>
-        <div id="filePill" class="file-pill hidden">
-          <span id="fileNameText"></span>
-          <button id="clearFileBtn" class="file-clear" type="button" aria-label="Remove selected file">×</button>
-        </div>
-        <input id="fileInput" type="file" accept=".csv,text/csv" class="hidden" />
-      </div>
 
-      <div class="action-bar">
-        <button id="previewBtn" class="btn" type="button" disabled>Dry-Run Preview (100 rows)</button>
-        <button id="runBtn" class="btn primary" type="button" disabled>Run Streaming Job</button>
-        <span id="activePresetNote" class="action-note"></span>
+        <div class="quarantine-drawer">
+          <div>
+            <div class="q-title" id="q-header">QUARANTINE TRACE // SELECT A JOB</div>
+            <div class="q-box" id="q-body">Drop a CSV above or click any job row on the left to inspect quarantined lines and download clean/error artifacts.</div>
+          </div>
+          <div class="sim-downloads hidden" id="q-downloads">
+            <a class="sim-dl ok" id="qCleanLink" href="#">Clean Output</a>
+            <a class="sim-dl err" id="qErrLink" href="#">errors.csv</a>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section id="statusCard" class="panel hidden" aria-live="polite">
-      <div class="panel-head">
-        <div>
-          <h2 id="statusTitle" class="panel-title">Preparing job…</h2>
-          <p id="statusSub" class="panel-sub mono"></p>
+    <!-- Developer API -->
+    <section class="api-section" id="api">
+      <div class="api-info">
+        <div class="sec-kicker">03 // DEVELOPER API</div>
+        <h2>One endpoint.<br>Full pipeline control.</h2>
+        <p style="color:var(--ink-muted);font-size:15px;max-width:46ch;">
+          Preview the first 100 rows synchronously, stream full batches with <code>Idempotency-Key</code>, subscribe to live SSE progress, and wire HMAC-signed webhooks.
+        </p>
+        <div class="api-tabs">
+          <button class="api-tab active" type="button" data-tab="curl">cURL Upload</button>
+          <button class="api-tab" type="button" data-tab="preview">Dry-Run Preview</button>
+          <button class="api-tab" type="button" data-tab="sse">SSE Stream</button>
         </div>
-        <span id="statusBadge" class="badge queued">○ queued</span>
       </div>
 
-      <div class="stats-grid">
-        <div class="stat-box"><div class="stat-lbl">Total Rows</div><div id="sTotal" class="stat-val">0</div></div>
-        <div class="stat-box"><div class="stat-lbl">Clean</div><div id="sClean" class="stat-val ok-txt">0</div></div>
-        <div class="stat-box"><div class="stat-lbl">Duplicates</div><div id="sDup" class="stat-val warn-txt">0</div></div>
-        <div class="stat-box"><div class="stat-lbl">Quarantined</div><div id="sInv" class="stat-val err-txt">0</div></div>
-        <div class="stat-box"><div class="stat-lbl">Throughput</div><div id="sRps" class="stat-val">0/s</div></div>
-      </div>
-
-      <div class="ratio-bar" aria-label="Row outcome breakdown">
-        <div id="barClean" class="ratio-seg ok" style="width:0%"></div>
-        <div id="barDup" class="ratio-seg warn" style="width:0%"></div>
-        <div id="barErr" class="ratio-seg err" style="width:0%"></div>
-      </div>
-      <div class="ratio-legend">
-        <span><span class="legend-dot" style="background:var(--ok)"></span><span id="legClean">Clean: 0%</span></span>
-        <span><span class="legend-dot" style="background:var(--warn)"></span><span id="legDup">Duplicates: 0%</span></span>
-        <span><span class="legend-dot" style="background:var(--err)"></span><span id="legErr">Quarantined: 0%</span></span>
-      </div>
-
-      <div id="downloadRow" class="action-bar hidden">
-        <a id="cleanLink" class="btn ok" href="#">Download Clean Output</a>
-        <a id="errLink" class="btn err" href="#">Download errors.csv</a>
-      </div>
-
-      <pre id="rawOutput" class="code hidden" style="margin-top:1rem;"></pre>
-    </section>
-
-    <section id="history" class="panel">
-      <div class="panel-head">
-        <div>
-          <h2 id="history-caption" class="panel-title">Recent Jobs</h2>
-          <p class="panel-sub">Persisted in PostgreSQL and processed via Redis Streams workers.</p>
+      <div class="code-pane">
+        <div class="code-top">
+          <span id="code-filename">POST /v1/jobs</span>
+          <button class="copy-btn" type="button" id="copyCodeBtn">Copy Snippet</button>
         </div>
-        <button id="refreshBtn" class="btn sm" type="button">Refresh</button>
-      </div>
-      <div tabindex="0" role="region" aria-labelledby="history-caption" class="table-wrapper">
-        <table>
-          <caption class="sr-only">Recent FluxEngine jobs and download artifacts</caption>
-          <thead>
-            <tr>
-              <th>Job ID</th>
-              <th>Preset</th>
-              <th>Status</th>
-              <th>Clean / Dup / Err</th>
-              <th>Speed</th>
-              <th>Artifacts</th>
-            </tr>
-          </thead>
-          <tbody id="historyBody">
-            <tr><td colspan="6" class="empty-row">Loading job history…</td></tr>
-          </tbody>
-        </table>
+        <pre id="code-block"></pre>
       </div>
     </section>
 
-    <section id="api" class="panel">
-      <div class="panel-head">
-        <div>
-          <h2 class="panel-title">Quick API Integration</h2>
-          <p class="panel-sub">Automate CSV onboarding from any backend service.</p>
-        </div>
-        <button id="copySnippetBtn" class="btn sm" type="button">Copy</button>
-      </div>
-      <div class="tab-row" role="tablist" aria-label="API client language">
-        <button class="tab-btn" type="button" role="tab" data-lang="curl" aria-selected="true">cURL</button>
-        <button class="tab-btn" type="button" role="tab" data-lang="python" aria-selected="false">Python</button>
-        <button class="tab-btn" type="button" role="tab" data-lang="node" aria-selected="false">Node.js</button>
-      </div>
-      <pre id="snippetBox" class="code"></pre>
-    </section>
-
-    <p class="footer">FluxEngine · Open-source MIT · Built in Rust with zero <code>.unwrap()</code> in production paths</p>
-  </main>
+    <footer>
+      <div><b>FluxEngine</b> — Rust · Tokio · Redis Streams · PostgreSQL</div>
+      <div>MIT Licensed · Zero .unwrap() in src/ · <a href="/metrics" style="text-decoration:underline;">/metrics</a></div>
+    </footer>
+  </div>
 
   <script>
-    const PRESETS = [
-      {
-        id: "fintech_ledger",
-        title: "FinTech Ledger",
-        desc: "Standardizes ISO dates, checks non-negative amounts, dedups by txn_id, and redacts PAN/phone PII.",
-        cols: ["txn_id", "account_email", "amount", "currency", "txn_date", "notes"],
-      },
-      {
-        id: "ecommerce_catalog",
-        title: "E-Commerce Catalog",
-        desc: "Normalizes SKU & currency, validates HTTP product URLs, checks prices, and strips HTML.",
-        cols: ["sku", "title", "price", "currency", "product_url", "description_html"],
-      },
-      {
-        id: "hr_candidates",
-        title: "HR Candidates",
-        desc: "Dedupes applicants by email, checks salary values, strips HTML, and masks phone/PAN PII.",
-        cols: ["candidate_id", "full_name", "email", "phone", "expected_ctc", "notes"],
-      },
-      {
-        id: "ai_rag_prep",
-        title: "AI / RAG Prep",
-        desc: "Strips HTML, redacts PII, deduplicates docs, and splits text into 500-char overlapping chunks.",
-        cols: ["doc_id", "title", "content_html"],
-      },
+    const PRESET_HEADERS = {
+      fintech_ledger: "txn_id, account_email, amount, currency, txn_date, notes",
+      ecommerce_catalog: "sku, title, price, currency, product_url, description_html",
+      hr_candidates: "candidate_id, full_name, email, phone, expected_ctc, notes",
+      ai_rag_prep: "doc_id, title, content_html  →  500-char overlap chunks",
+    };
+
+    const DEMO_ROWS = [
+      { badge: "PG READY", cls: "badge-ok", msg: "TXN-1041 alice@bank.in 150.00 INR 2025-01-15 [REDACTED_PAN]", meta: "CLEAN", kind: "clean" },
+      { badge: "PG READY", cls: "badge-ok", msg: "TXN-1042 bob@bank.in 920.50 USD 2025-01-15 [REDACTED_PHONE]", meta: "CLEAN", kind: "clean" },
+      { badge: "XXH3 HIT", cls: "badge-dedup", msg: "TXN-1041 duplicate key dropped via 64-bit hash", meta: "DUP", kind: "dedup" },
+      { badge: "QUARANTINE", cls: "badge-quarantine", msg: "row 4: invalid_email_account_email (\"bad\")", meta: "errors.csv", kind: "err" },
+      { badge: "QUARANTINE", cls: "badge-quarantine", msg: "row 5: below_min_amount (-25.00)", meta: "errors.csv", kind: "err" },
+      { badge: "PG READY", cls: "badge-ok", msg: "TXN-1043 meera@bank.in 310.00 EUR 2025-01-15", meta: "CLEAN", kind: "clean" },
     ];
 
-    const SNIPPETS = {
-      curl: `curl -F "preset=fintech_ledger" \\
-  -F "file=@ledger.csv" \\
+    const origin = window.location.origin;
+    const API_SNIPPETS = {
+      curl: {
+        file: "POST /v1/jobs",
+        code: `curl -X POST ${origin}/v1/jobs \\
   -H "Idempotency-Key: batch-2025-01-15" \\
-  http://localhost:8080/v1/jobs`,
-      python: `import urllib.request
+  -F "preset=fintech_ledger" \\
+  -F "file=@ledger.csv"`,
+      },
+      preview: {
+        file: "POST /v1/jobs/preview",
+        code: `curl -X POST ${origin}/v1/jobs/preview \\
+  -F "preset=fintech_ledger" \\
+  -F "file=@ledger.csv"`,
+      },
+      sse: {
+        file: "GET /v1/jobs/{id}/stream",
+        code: `curl -N ${origin}/v1/jobs/<JOB_ID>/stream
 
-# See examples/flux_client.py for full polling helper
-# Dry-run preview: POST /v1/jobs/preview
-# Live SSE stream: GET  /v1/jobs/<JOB_ID>/stream
-print("POST multipart 'preset' + 'file' to /v1/jobs")`,
-      node: `const form = new FormData();
-form.append("preset", "fintech_ledger");
-form.append("file", fileBlob, "ledger.csv");
-const job = await fetch("http://localhost:8080/v1/jobs", {
-  method: "POST",
-  body: form,
-}).then((r) => r.json());`,
+# Download outputs once completed:
+curl -OJ ${origin}/v1/jobs/<JOB_ID>/clean
+curl -OJ ${origin}/v1/jobs/<JOB_ID>/errors`,
+      },
     };
 
     let selectedPreset = "fintech_ledger";
     let selectedFile = null;
     let activeStream = null;
-    let activeLang = "curl";
+    let activeSnippet = API_SNIPPETS.curl.code;
+    let demoCounts = { total: 0, clean: 0, dedup: 0, err: 0 };
+    let selectedJobId = null;
 
-    const presetGrid = document.getElementById("presetGrid");
-    const schemaBar = document.getElementById("schemaBar");
-    const activePresetNote = document.getElementById("activePresetNote");
+    const simLog = document.getElementById("sim-log");
     const dropzone = document.getElementById("dropzone");
     const fileInput = document.getElementById("fileInput");
-    const filePill = document.getElementById("filePill");
-    const fileNameText = document.getElementById("fileNameText");
-    const clearFileBtn = document.getElementById("clearFileBtn");
+    const dzTitle = document.getElementById("dzTitle");
+    const dzSub = document.getElementById("dzSub");
     const previewBtn = document.getElementById("previewBtn");
     const runBtn = document.getElementById("runBtn");
-    const statusCard = document.getElementById("statusCard");
-    const statusTitle = document.getElementById("statusTitle");
-    const statusSub = document.getElementById("statusSub");
-    const statusBadge = document.getElementById("statusBadge");
-    const downloadRow = document.getElementById("downloadRow");
+    const dlRow = document.getElementById("dlRow");
     const cleanLink = document.getElementById("cleanLink");
     const errLink = document.getElementById("errLink");
-    const rawOutput = document.getElementById("rawOutput");
-    const historyBody = document.getElementById("historyBody");
-    const refreshBtn = document.getElementById("refreshBtn");
-    const snippetBox = document.getElementById("snippetBox");
-    const copySnippetBtn = document.getElementById("copySnippetBtn");
-    const themeToggle = document.getElementById("themeToggle");
 
-    function renderPresets() {
-      presetGrid.replaceChildren();
-      for (const p of PRESETS) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "preset-card";
-        btn.setAttribute("aria-pressed", String(p.id === selectedPreset));
-
-        const title = document.createElement("div");
-        title.className = "preset-name";
-        title.textContent = p.title;
-        if (p.id === selectedPreset) {
-          const check = document.createElement("span");
-          check.textContent = "✓";
-          check.className = "ok-txt";
-          check.setAttribute("aria-hidden", "true");
-          title.appendChild(check);
-        }
-
-        const desc = document.createElement("p");
-        desc.className = "preset-desc";
-        desc.textContent = p.desc;
-
-        btn.append(title, desc);
-        btn.addEventListener("click", () => {
-          selectedPreset = p.id;
-          renderPresets();
-        });
-        presetGrid.appendChild(btn);
-      }
-
-      const active = PRESETS.find((p) => p.id === selectedPreset) || PRESETS[0];
-      schemaBar.replaceChildren();
-      const lbl = document.createElement("span");
-      lbl.className = "schema-label";
-      lbl.textContent = "Expected CSV headers:";
-      schemaBar.appendChild(lbl);
-      for (const col of active.cols) {
-        const chip = document.createElement("span");
-        chip.className = "col-chip";
-        chip.textContent = col;
-        schemaBar.appendChild(chip);
-      }
-      activePresetNote.textContent = `Preset: ${active.id}`;
+    function setCounters(total, clean, dedup, err) {
+      document.getElementById("cnt-total").textContent = total.toLocaleString();
+      document.getElementById("cnt-clean").textContent = clean.toLocaleString();
+      document.getElementById("cnt-dedup").textContent = dedup.toLocaleString();
+      document.getElementById("cnt-quar").textContent = err.toLocaleString();
     }
+
+    function pushLog(badgeText, badgeCls, message, metaText) {
+      const row = document.createElement("div");
+      row.className = "log-row";
+
+      const badge = document.createElement("span");
+      badge.className = `badge ${badgeCls}`;
+      badge.textContent = badgeText;
+
+      const msg = document.createElement("span");
+      msg.textContent = message;
+
+      const meta = document.createElement("span");
+      meta.className = "row-meta";
+      meta.textContent = metaText;
+
+      row.append(badge, msg, meta);
+      simLog.prepend(row);
+      while (simLog.children.length > 24) simLog.removeChild(simLog.lastChild);
+    }
+
+    function renderPresetHeader() {
+      const el = document.getElementById("presetHeaders");
+      el.replaceChildren();
+      const b = document.createElement("b");
+      b.textContent = "HEADERS: ";
+      el.append(b, document.createTextNode(PRESET_HEADERS[selectedPreset]));
+    }
+
+    document.querySelectorAll(".preset-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedPreset = btn.dataset.preset;
+        document.querySelectorAll(".preset-chip").forEach((c) => c.classList.remove("active"));
+        btn.classList.add("active");
+        renderPresetHeader();
+      });
+    });
+
+    function runDemoStream() {
+      dlRow.classList.add("hidden");
+      DEMO_ROWS.forEach((item, idx) => {
+        setTimeout(() => {
+          demoCounts.total += 1;
+          if (item.kind === "clean") demoCounts.clean += 1;
+          if (item.kind === "dedup") demoCounts.dedup += 1;
+          if (item.kind === "err") demoCounts.err += 1;
+          pushLog(item.badge, item.cls, item.msg, item.meta);
+          setCounters(demoCounts.total, demoCounts.clean, demoCounts.dedup, demoCounts.err);
+        }, idx * 110);
+      });
+    }
+
+    document.getElementById("heroDemoBtn").addEventListener("click", () => {
+      runDemoStream();
+      dropzone.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    document.getElementById("panelDemoBtn").addEventListener("click", runDemoStream);
 
     function setFile(file) {
       selectedFile = file;
       if (file) {
         const kb = file.size / 1024;
-        const sizeLabel = kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
-        fileNameText.textContent = `${file.name} · ${sizeLabel}`;
-        filePill.classList.remove("hidden");
+        const sizeStr = kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
+        dzTitle.textContent = `Selected: ${file.name} (${sizeStr})`;
+        dzSub.textContent = `Ready for ${selectedPreset} — click Preview or Run`;
       } else {
-        filePill.classList.add("hidden");
-        fileInput.value = "";
+        dzTitle.textContent = "Drop a CSV file here, or click to upload";
+        dzSub.textContent = "Streams straight to /data — try examples/sample_fintech_50k.csv";
       }
       previewBtn.disabled = !file;
       runBtn.disabled = !file;
     }
 
-    function setBadge(status) {
-      const icons = { completed: "●", running: "◔", queued: "○", failed: "✕" };
-      statusBadge.className = `badge ${status}`;
-      statusBadge.textContent = `${icons[status] || "○"} ${status}`;
-    }
-
-    function updateStats({ total = 0, clean = 0, duplicates = 0, invalid = 0, rows_per_sec = 0 }) {
-      document.getElementById("sTotal").textContent = total.toLocaleString();
-      document.getElementById("sClean").textContent = clean.toLocaleString();
-      document.getElementById("sDup").textContent = duplicates.toLocaleString();
-      document.getElementById("sInv").textContent = invalid.toLocaleString();
-      document.getElementById("sRps").textContent = `${Math.round(rows_per_sec).toLocaleString()}/s`;
-
-      const denom = Math.max(total, 1);
-      const cp = ((clean / denom) * 100).toFixed(1);
-      const dp = ((duplicates / denom) * 100).toFixed(1);
-      const ep = ((invalid / denom) * 100).toFixed(1);
-      document.getElementById("barClean").style.width = `${cp}%`;
-      document.getElementById("barDup").style.width = `${dp}%`;
-      document.getElementById("barErr").style.width = `${ep}%`;
-      document.getElementById("legClean").textContent = `Clean: ${cp}%`;
-      document.getElementById("legDup").textContent = `Duplicates: ${dp}%`;
-      document.getElementById("legErr").textContent = `Quarantined: ${ep}%`;
-    }
-
-    dropzone.addEventListener("click", (e) => {
-      if (e.target === clearFileBtn) return;
-      fileInput.click();
-    });
+    dropzone.addEventListener("click", () => fileInput.click());
     dropzone.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         fileInput.click();
       }
-    });
-    clearFileBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      setFile(null);
     });
     fileInput.addEventListener("change", () => setFile(fileInput.files[0] || null));
     dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
@@ -997,156 +1147,182 @@ const job = await fetch("http://localhost:8080/v1/jobs", {
 
     previewBtn.addEventListener("click", async () => {
       if (!selectedFile) return;
+      dlRow.classList.add("hidden");
       const fd = new FormData();
       fd.append("preset", selectedPreset);
       fd.append("file", selectedFile);
-      statusCard.classList.remove("hidden");
-      downloadRow.classList.add("hidden");
-      setBadge("running");
-      statusTitle.textContent = "Previewing first 100 rows…";
-      statusSub.textContent = selectedFile.name;
+      pushLog("PREVIEW", "badge-info", `Dry-run validating first 100 rows of ${selectedFile.name}`, "SYNC");
 
       const res = await fetch("/v1/jobs/preview", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
-        setBadge("failed");
-        statusTitle.textContent = "Preview failed";
-        rawOutput.textContent = JSON.stringify(data, null, 2);
-        rawOutput.classList.remove("hidden");
+        pushLog("ERROR", "badge-quarantine", data?.error?.message || "Preview failed", `${res.status}`);
         return;
       }
-      setBadge("completed");
-      statusTitle.textContent = `Dry-Run Preview (${data.sampled_rows} rows sampled)`;
-      updateStats({
-        total: data.sampled_rows,
-        clean: data.clean_count,
-        duplicates: data.duplicate_count,
-        invalid: data.invalid_count,
-        rows_per_sec: 0,
-      });
-      rawOutput.textContent = JSON.stringify(data, null, 2);
-      rawOutput.classList.remove("hidden");
+      setCounters(data.sampled_rows, data.clean_count, data.duplicate_count, data.invalid_count);
+      pushLog(
+        "PREVIEW OK",
+        "badge-ok",
+        `Sampled ${data.sampled_rows} rows: ${data.clean_count} clean, ${data.duplicate_count} dup, ${data.invalid_count} err`,
+        "100 MAX"
+      );
+      if (data.sample_errors?.length) {
+        const firstErr = data.sample_errors[0];
+        pushLog("SAMPLE ERR", "badge-quarantine", `row ${firstErr.row_number}: ${firstErr.error_reason}`, "PREVIEW");
+      }
     });
 
     runBtn.addEventListener("click", async () => {
       if (!selectedFile) return;
       if (activeStream) { activeStream.close(); activeStream = null; }
+      dlRow.classList.add("hidden");
+      demoCounts = { total: 0, clean: 0, dedup: 0, err: 0 };
+
       const fd = new FormData();
       fd.append("preset", selectedPreset);
       fd.append("file", selectedFile);
-
-      statusCard.classList.remove("hidden");
-      downloadRow.classList.add("hidden");
-      rawOutput.classList.add("hidden");
-      setBadge("queued");
-      statusTitle.textContent = "Uploading stream to disk…";
-      statusSub.textContent = selectedFile.name;
+      pushLog("UPLOAD", "badge-info", `Streaming ${selectedFile.name} to /data...`, "202");
 
       const res = await fetch("/v1/jobs", { method: "POST", body: fd });
       const job = await res.json();
       if (!res.ok) {
-        setBadge("failed");
-        statusTitle.textContent = "Upload failed";
-        rawOutput.textContent = JSON.stringify(job, null, 2);
-        rawOutput.classList.remove("hidden");
+        pushLog("ERROR", "badge-quarantine", job?.error?.message || "Upload failed", `${res.status}`);
         return;
       }
 
-      statusSub.textContent = `Job ID: ${job.id}`;
-      setBadge("running");
-      statusTitle.textContent = "Streaming through Rust worker…";
+      pushLog("QUEUED", "badge-dedup", `Job ${job.id.slice(0, 8)}… pushed to Redis Streams`, selectedPreset);
       activeStream = new EventSource(`/v1/jobs/${job.id}/stream`);
 
       activeStream.addEventListener("progress", (ev) => {
-        updateStats(JSON.parse(ev.data));
+        const p = JSON.parse(ev.data);
+        setCounters(p.total, p.clean, p.duplicates, p.invalid);
+        pushLog("PROGRESS", "badge-info", `${p.total.toLocaleString()} rows processed`, `${Math.round(p.rows_per_sec).toLocaleString()}/s`);
       });
+
       activeStream.addEventListener("completed", (ev) => {
-        const msg = JSON.parse(ev.data);
-        updateStats(msg.stats);
-        setBadge("completed");
-        statusTitle.textContent = `Completed in ${msg.stats.wall_ms.toFixed(1)} ms`;
+        const s = JSON.parse(ev.data).stats;
+        setCounters(s.total, s.clean, s.duplicates, s.invalid);
+        pushLog(
+          "COMPLETED",
+          "badge-ok",
+          `${s.total.toLocaleString()} rows in ${s.wall_ms.toFixed(1)} ms (${Math.round(s.rows_per_sec).toLocaleString()}/s)`,
+          "XACK"
+        );
         cleanLink.href = `/v1/jobs/${job.id}/clean`;
         errLink.href = `/v1/jobs/${job.id}/errors`;
-        downloadRow.classList.remove("hidden");
+        dlRow.classList.remove("hidden");
         activeStream.close();
         activeStream = null;
-        loadHistory();
+        loadJobs(job.id);
       });
+
       activeStream.addEventListener("failed", (ev) => {
         const msg = JSON.parse(ev.data);
-        setBadge("failed");
-        statusTitle.textContent = `Job failed: ${msg.error}`;
+        pushLog("FAILED", "badge-quarantine", msg.error || "Job failed", "ERR");
         activeStream.close();
         activeStream = null;
-        loadHistory();
+        loadJobs();
       });
     });
 
-    async function loadHistory() {
+    async function inspectJob(job) {
+      selectedJobId = job.id;
+      document.querySelectorAll("tr.job-row").forEach((r) => {
+        r.classList.toggle("selected", r.dataset.id === job.id);
+      });
+      document.getElementById("q-header").textContent = `QUARANTINE TRACE // ${job.id.slice(0, 8)}…`;
+      const qBody = document.getElementById("q-body");
+      const qDl = document.getElementById("q-downloads");
+
+      if (job.status !== "completed") {
+        qDl.classList.add("hidden");
+        qBody.textContent = `JOB: ${job.id}\nPRESET: ${job.pipeline}\nSTATUS: ${job.status}\n${job.error_message ? "ERROR: " + job.error_message : "Waiting for worker completion..."}`;
+        return;
+      }
+
+      document.getElementById("qCleanLink").href = `/v1/jobs/${job.id}/clean`;
+      document.getElementById("qErrLink").href = `/v1/jobs/${job.id}/errors`;
+      qDl.classList.remove("hidden");
+
+      qBody.textContent = "Loading errors.csv sample...";
+      try {
+        const res = await fetch(`/v1/jobs/${job.id}/errors`);
+        const text = await res.text();
+        const lines = text.trim().split("\n").slice(0, 8);
+        const s = job.stats;
+        qBody.textContent =
+          `JOB: ${job.id} (${job.pipeline})\n` +
+          `STATS: ${s.clean.toLocaleString()} clean | ${s.duplicates.toLocaleString()} dupes | ${s.invalid.toLocaleString()} errors\n` +
+          `THROUGHPUT: ${Math.round(s.rows_per_sec).toLocaleString()} rows/s (${s.wall_ms.toFixed(1)} ms)\n\n` +
+          `--- errors.csv (first ${Math.max(lines.length - 1, 0)} rows) ---\n` +
+          lines.join("\n");
+      } catch (_) {
+        qBody.textContent = "Failed to load errors.csv preview.";
+      }
+    }
+
+    async function loadJobs(autoSelectId = null) {
+      const tbody = document.getElementById("jobsBody");
       try {
         const res = await fetch("/v1/jobs");
         if (!res.ok) return;
         const jobs = await res.json();
-        historyBody.replaceChildren();
+        document.getElementById("jobCountLabel").textContent = `${jobs.length} persisted job(s) in PostgreSQL`;
+        tbody.replaceChildren();
+
         if (!jobs.length) {
           const tr = document.createElement("tr");
           const td = document.createElement("td");
           td.colSpan = 6;
-          td.className = "empty-row";
+          td.style.color = "var(--ink-muted)";
           td.textContent = "No jobs yet — drop a CSV above to run your first pipeline.";
           tr.appendChild(td);
-          historyBody.appendChild(tr);
+          tbody.appendChild(tr);
           return;
         }
-        const icons = { completed: "●", running: "◔", queued: "○", failed: "✕" };
-        for (const j of jobs) {
+
+        jobs.forEach((j, idx) => {
           const tr = document.createElement("tr");
+          tr.className = "job-row";
+          tr.dataset.id = j.id;
+          tr.addEventListener("click", () => inspectJob(j));
 
-          const th = document.createElement("th");
-          th.scope = "row";
-          th.title = j.id;
-          th.textContent = `${j.id.slice(0, 8)}…`;
+          const tdId = document.createElement("td");
+          const b = document.createElement("b");
+          b.textContent = `${j.id.slice(0, 8)}…`;
+          const br = document.createElement("br");
+          const sub = document.createElement("span");
+          sub.style.color = "var(--ink-muted)";
+          sub.textContent = j.pipeline;
+          tdId.append(b, br, sub);
 
-          const tdPreset = document.createElement("td");
-          tdPreset.textContent = j.pipeline;
+          const tdRps = document.createElement("td");
+          tdRps.textContent = j.stats ? `${Math.round(j.stats.rows_per_sec).toLocaleString()}/s` : "—";
 
-          const tdStatus = document.createElement("td");
-          const badge = document.createElement("span");
-          badge.className = `badge ${j.status}`;
-          badge.textContent = `${icons[j.status] || "○"} ${j.status}`;
-          tdStatus.appendChild(badge);
+          const tdClean = document.createElement("td");
+          tdClean.style.color = "#047857";
+          tdClean.textContent = j.stats ? j.stats.clean.toLocaleString() : "—";
 
-          const tdCounts = document.createElement("td");
-          tdCounts.className = "mono";
-          tdCounts.textContent = j.stats
-            ? `${j.stats.clean.toLocaleString()} / ${j.stats.duplicates.toLocaleString()} / ${j.stats.invalid.toLocaleString()}`
-            : "—";
+          const tdDup = document.createElement("td");
+          tdDup.style.color = "#B45309";
+          tdDup.textContent = j.stats ? j.stats.duplicates.toLocaleString() : "—";
 
-          const tdSpeed = document.createElement("td");
-          tdSpeed.className = "mono";
-          tdSpeed.textContent = j.stats ? `${Math.round(j.stats.rows_per_sec).toLocaleString()}/s` : "—";
+          const tdErr = document.createElement("td");
+          tdErr.style.color = j.stats && j.stats.invalid > 0 ? "var(--bad)" : "var(--ink-muted)";
+          tdErr.textContent = j.stats ? j.stats.invalid.toLocaleString() : "—";
 
-          const tdArt = document.createElement("td");
-          if (j.status === "completed") {
-            const wrap = document.createElement("span");
-            wrap.className = "artifact-links";
-            const aClean = document.createElement("a");
-            aClean.className = "btn sm ok";
-            aClean.href = `/v1/jobs/${j.id}/clean`;
-            aClean.textContent = "Clean";
-            const aErr = document.createElement("a");
-            aErr.className = "btn sm err";
-            aErr.href = `/v1/jobs/${j.id}/errors`;
-            aErr.textContent = "Errors";
-            wrap.append(aClean, aErr);
-            tdArt.appendChild(wrap);
-          } else {
-            tdArt.textContent = "—";
-          }
+          const tdSt = document.createElement("td");
+          const pill = document.createElement("span");
+          pill.className = `status-pill st-${j.status}`;
+          pill.textContent = j.status;
+          tdSt.appendChild(pill);
 
-          tr.append(th, tdPreset, tdStatus, tdCounts, tdSpeed, tdArt);
-          historyBody.appendChild(tr);
-        }
+          tr.append(tdId, tdRps, tdClean, tdDup, tdErr, tdSt);
+          tbody.appendChild(tr);
+
+          const shouldSelect = autoSelectId ? j.id === autoSelectId : (selectedJobId ? j.id === selectedJobId : idx === 0);
+          if (shouldSelect) inspectJob(j);
+        });
       } catch (_) {}
     }
 
@@ -1156,50 +1332,42 @@ const job = await fetch("http://localhost:8080/v1/jobs", {
       try {
         const res = await fetch("/healthz");
         if (res.ok) {
-          dot.className = "dot ok";
-          txt.textContent = "Healthy";
+          dot.className = "pulse-dot";
+          txt.textContent = "FLUXENGINE v0.1 // RUST + TOKIO + REDIS STREAMS + POSTGRES: HEALTHY";
           return;
         }
       } catch (_) {}
-      dot.className = "dot err";
-      txt.textContent = "Offline";
+      dot.className = "pulse-dot err";
+      txt.textContent = "FLUXENGINE v0.1 // DAEMON UNREACHABLE";
     }
 
-    function renderSnippet() {
-      snippetBox.textContent = SNIPPETS[activeLang];
-      document.querySelectorAll(".tab-btn").forEach((b) => {
-        b.setAttribute("aria-selected", String(b.dataset.lang === activeLang));
-      });
-    }
-
-    document.querySelectorAll(".tab-btn").forEach((b) => {
-      b.addEventListener("click", () => {
-        activeLang = b.dataset.lang;
-        renderSnippet();
+    document.querySelectorAll(".api-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".api-tab").forEach((t) => t.classList.remove("active"));
+        btn.classList.add("active");
+        const entry = API_SNIPPETS[btn.dataset.tab];
+        document.getElementById("code-filename").textContent = entry.file;
+        document.getElementById("code-block").textContent = entry.code;
+        activeSnippet = entry.code;
       });
     });
 
-    copySnippetBtn.addEventListener("click", async () => {
+    document.getElementById("copyCodeBtn").addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(SNIPPETS[activeLang]);
-        copySnippetBtn.textContent = "Copied!";
-        setTimeout(() => { copySnippetBtn.textContent = "Copy"; }, 1200);
+        await navigator.clipboard.writeText(activeSnippet);
+        const btn = document.getElementById("copyCodeBtn");
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy Snippet"; }, 1200);
       } catch (_) {}
     });
 
-    themeToggle.addEventListener("click", () => {
-      const root = document.documentElement;
-      const current = root.getAttribute("data-theme") ||
-        (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-      const next = current === "dark" ? "light" : "dark";
-      root.setAttribute("data-theme", next);
-    });
+    document.getElementById("refreshJobsBtn").addEventListener("click", () => loadJobs());
 
-    refreshBtn.addEventListener("click", loadHistory);
-    renderPresets();
-    renderSnippet();
+    renderPresetHeader();
+    document.getElementById("code-block").textContent = API_SNIPPETS.curl.code;
     checkHealth();
-    loadHistory();
+    loadJobs();
+    pushLog("READY", "badge-info", "Drop a CSV or click Demo Stream to test live sanitization", "SSE");
   </script>
 </body>
 </html>
