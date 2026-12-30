@@ -3,216 +3,954 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>FluxEngine — Live CSV Onboarding &amp; Quarantine Monitor</title>
+  <meta name="color-scheme" content="light dark" />
+  <title>FluxEngine — Streaming CSV Cleaning &amp; Quarantine Platform</title>
   <style>
     :root {
-      color-scheme: dark light;
-      --bg: #0b0f17;
-      --panel: #131a26;
-      --border: #243045;
-      --text: #e6edf7;
-      --muted: #8ea0ba;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --err: #ef4444;
+      color-scheme: light dark;
+
+      /* Palette tokens with safe fallbacks for older browsers without light-dark() */
+      --bg-l: #f6f8fb;
+      --bg-d: #080c14;
+      --surface-l: #ffffff;
+      --surface-d: #0f1623;
+      --surface-alt-l: #f0f3f8;
+      --surface-alt-d: #141d2e;
+      --border-l: #d3dbe7;
+      --border-d: #233047;
+      --text-l: #0f172a;
+      --text-d: #e8eef8;
+      --muted-l: #475569;
+      --muted-d: #91a3be;
+      --accent-l: #2563eb;
+      --accent-d: #4f8cff;
+      --accent-hover-l: #1d4ed8;
+      --accent-hover-d: #3b7bff;
+      --ok-l: #15803d;
+      --ok-d: #34d399;
+      --warn-l: #b45309;
+      --warn-d: #fbbf24;
+      --err-l: #b91c1c;
+      --err-d: #f87171;
+      --scroll-track-l: #e5e9f0;
+      --scroll-track-d: #0e1522;
+      --scroll-thumb-l: #64748b;
+      --scroll-thumb-d: #51627e;
+
+      --bg: var(--bg-l);
+      --surface: var(--surface-l);
+      --surface-alt: var(--surface-alt-l);
+      --border: var(--border-l);
+      --text: var(--text-l);
+      --muted: var(--muted-l);
+      --accent: var(--accent-l);
+      --accent-hover: var(--accent-hover-l);
+      --ok: var(--ok-l);
+      --warn: var(--warn-l);
+      --err: var(--err-l);
+      --scroll-track: var(--scroll-track-l);
+      --scroll-thumb: var(--scroll-thumb-l);
+
+      --radius: 14px;
+      --radius-sm: 9px;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.06);
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
-    @media (prefers-color-scheme: light) {
+
+    @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #f4f6fa;
-        --panel: #ffffff;
-        --border: #d8e0ec;
-        --text: #0f172a;
-        --muted: #475569;
+        --bg: var(--bg-d);
+        --surface: var(--surface-d);
+        --surface-alt: var(--surface-alt-d);
+        --border: var(--border-d);
+        --text: var(--text-d);
+        --muted: var(--muted-d);
+        --accent: var(--accent-d);
+        --accent-hover: var(--accent-hover-d);
+        --ok: var(--ok-d);
+        --warn: var(--warn-d);
+        --err: var(--err-d);
+        --scroll-track: var(--scroll-track-d);
+        --scroll-thumb: var(--scroll-thumb-d);
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 14px 40px rgba(0, 0, 0, 0.35);
       }
     }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-l), var(--bg-d));
+        --surface: light-dark(var(--surface-l), var(--surface-d));
+        --surface-alt: light-dark(var(--surface-alt-l), var(--surface-alt-d));
+        --border: light-dark(var(--border-l), var(--border-d));
+        --text: light-dark(var(--text-l), var(--text-d));
+        --muted: light-dark(var(--muted-l), var(--muted-d));
+        --accent: light-dark(var(--accent-l), var(--accent-d));
+        --accent-hover: light-dark(var(--accent-hover-l), var(--accent-hover-d));
+        --ok: light-dark(var(--ok-l), var(--ok-d));
+        --warn: light-dark(var(--warn-l), var(--warn-d));
+        --err: light-dark(var(--err-l), var(--err-d));
+        --scroll-track: light-dark(var(--scroll-track-l), var(--scroll-track-d));
+        --scroll-thumb: light-dark(var(--scroll-thumb-l), var(--scroll-thumb-d));
+      }
+    }
+
+    :root[data-theme="dark"] { color-scheme: dark; }
+    :root[data-theme="light"] { color-scheme: light; }
+
     * { box-sizing: border-box; }
+    html {
+      scroll-behavior: smooth;
+      accent-color: var(--accent);
+      scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+    }
+
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(900px 420px at 18% -8%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 65%),
+        radial-gradient(760px 380px at 88% -6%, color-mix(in oklab, var(--ok) 11%, transparent), transparent 65%);
       color: var(--text);
       line-height: 1.5;
+      min-height: 100dvh;
+      -webkit-font-smoothing: antialiased;
     }
-    main { max-width: 920px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
-    header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.5rem; }
-    h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
-    .subtitle { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.92rem; }
-    .card {
-      background: var(--panel);
+
+    a { color: inherit; }
+    button:focus-visible, a:focus-visible, .dropzone:focus-visible, [tabindex]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Navigation Bar */
+    .navbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      background: color-mix(in oklab, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0.75rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent) 55%, var(--ok)));
+      color: #ffffff;
+      flex-shrink: 0;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .nav-link {
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 0.88rem;
+      font-weight: 500;
+      padding: 0.4rem 0.7rem;
+      border-radius: 7px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .nav-link:hover { color: var(--text); background: var(--surface-alt); }
+    .nav-actions { display: flex; align-items: center; gap: 0.6rem; }
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.25rem;
-      margin-bottom: 1.25rem;
+      background: var(--surface);
+      color: var(--muted);
     }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 22%, transparent); }
+    .dot.err { background: var(--err); }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .icon-btn:hover { background: var(--surface-alt); }
+
+    /* Container & Hero */
+    .container { max-width: 1120px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; }
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
+      gap: 1.5rem;
+      align-items: end;
+      margin-bottom: 2rem;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 0.6rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+      line-height: 1.1;
+      letter-spacing: -0.035em;
+    }
+    .hero-copy {
+      margin: 0.8rem 0 0;
+      color: var(--muted);
+      font-size: 1rem;
+      max-width: 56ch;
+    }
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.65rem;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.8rem 0.9rem;
+      box-shadow: var(--shadow);
+    }
+    .kpi-val {
+      font-size: 1.18rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-lbl {
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-top: 0.1rem;
+    }
+
+    /* Section Cards */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.4rem;
+      box-shadow: var(--shadow);
+      margin-bottom: 1.4rem;
+    }
+    .panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    .panel-title { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: -0.015em; }
+    .panel-sub { margin: 0.15rem 0 0; font-size: 0.86rem; color: var(--muted); }
+
+    /* Step Label */
+    .step-label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 0 0 0.6rem;
+    }
+
+    /* Preset Grid */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 0.65rem;
+      margin-bottom: 1rem;
+    }
+    .preset-card {
+      text-align: left;
+      background: var(--surface-alt);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.85rem 0.95rem;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.12s ease, background 0.15s ease;
+    }
+    .preset-card:hover { border-color: color-mix(in oklab, var(--accent) 60%, var(--border)); }
+    .preset-card[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: color-mix(in oklab, var(--accent) 10%, var(--surface));
+    }
+    .preset-name {
+      font-weight: 700;
+      font-size: 0.92rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
+    }
+    .preset-desc { font-size: 0.8rem; color: var(--muted); margin: 0.3rem 0 0; line-height: 1.4; }
+    .preset-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+      margin-bottom: 1.15rem;
+      padding: 0.6rem 0.8rem;
+      border-radius: var(--radius-sm);
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+    .schema-label { color: var(--muted); font-weight: 600; margin-right: 0.25rem; }
+    .col-chip {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      padding: 0.15rem 0.45rem;
+      border-radius: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    /* Dropzone */
     .dropzone {
       border: 2px dashed var(--border);
-      border-radius: 10px;
-      padding: 1.75rem 1rem;
+      border-radius: var(--radius);
+      padding: 2rem 1.25rem;
       text-align: center;
       cursor: pointer;
-      transition: border-color 0.15s ease;
+      background: color-mix(in oklab, var(--surface-alt) 60%, transparent);
+      transition: border-color 0.15s ease, background 0.15s ease;
     }
-    .dropzone.drag { border-color: var(--accent); }
-    .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; align-items: center; }
-    select, button {
-      font: inherit;
-      border-radius: 8px;
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--accent);
+      background: color-mix(in oklab, var(--accent) 8%, var(--surface-alt));
+    }
+    .dz-icon {
+      width: 44px;
+      height: 44px;
+      margin: 0 auto 0.65rem;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: color-mix(in oklab, var(--accent) 14%, transparent);
+      color: var(--accent);
+    }
+    .dz-title { margin: 0; font-weight: 600; font-size: 0.98rem; }
+    .dz-hint { margin: 0.25rem 0 0; font-size: 0.82rem; color: var(--muted); }
+    .file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.85rem;
+      padding: 0.35rem 0.7rem;
+      border-radius: 999px;
+      background: var(--surface);
       border: 1px solid var(--border);
-      padding: 0.55rem 0.9rem;
-      background: var(--bg);
-      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
     }
-    button.primary {
+    .file-clear {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 1rem;
+      line-height: 1;
+      padding: 0 0.15rem;
+    }
+    .file-clear:hover { color: var(--err); }
+
+    /* Buttons */
+    .action-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.7rem;
+      margin-top: 1.1rem;
+    }
+    .btn {
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      padding: 0.62rem 1.05rem;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--border); }
+    .btn.primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: #fff;
-      font-weight: 600;
-      cursor: pointer;
+      color: #ffffff;
     }
-    button.primary:hover { background: var(--accent-hover); }
-    button.secondary { cursor: pointer; }
-    button:disabled { opacity: 0.55; cursor: not-allowed; }
-    .grid {
+    .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn.ok { border-color: var(--ok); color: var(--ok); background: color-mix(in oklab, var(--ok) 10%, transparent); }
+    .btn.err { border-color: var(--err); color: var(--err); background: color-mix(in oklab, var(--err) 10%, transparent); }
+    .btn.sm { padding: 0.36rem 0.7rem; font-size: 0.8rem; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .action-note { font-size: 0.8rem; color: var(--muted); margin-left: auto; }
+
+    /* Live Results */
+    .stats-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
       gap: 0.75rem;
+    }
+    .stat-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.85rem 0.95rem;
+      background: var(--surface-alt);
+    }
+    .stat-lbl { font-size: 0.73rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .stat-val { font-size: 1.55rem; font-weight: 700; margin-top: 0.2rem; font-variant-numeric: tabular-nums; letter-spacing: -0.025em; }
+    .ok-txt { color: var(--ok); }
+    .warn-txt { color: var(--warn); }
+    .err-txt { color: var(--err); }
+
+    .ratio-bar {
+      display: flex;
+      height: 10px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
       margin-top: 1rem;
     }
-    .stat {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.75rem;
-      background: var(--bg);
+    .ratio-seg { height: 100%; transition: width 0.25s ease; }
+    .ratio-seg.ok { background: var(--ok); }
+    .ratio-seg.warn { background: var(--warn); }
+    .ratio-seg.err { background: var(--err); }
+    .ratio-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 0.5rem;
+      font-size: 0.78rem;
+      color: var(--muted);
     }
-    .stat-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .stat-value { font-size: 1.35rem; font-weight: 700; margin-top: 0.2rem; font-variant-numeric: tabular-nums; }
-    .ok { color: var(--ok); }
-    .warn { color: var(--warn); }
-    .err { color: var(--err); }
-    pre {
-      margin: 0.75rem 0 0;
-      padding: 0.85rem;
-      border-radius: 8px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      overflow-x: auto;
-      font-size: 0.8rem;
-      max-height: 280px;
-    }
-    .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
-    a.btn {
-      display: inline-block;
-      padding: 0.5rem 0.9rem;
-      border-radius: 8px;
-      text-decoration: none;
+    .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.35rem; }
+
+    /* Status Badges (icon + text — never color alone) */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.76rem;
       font-weight: 600;
-      font-size: 0.9rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
       border: 1px solid var(--border);
-      color: var(--text);
-      background: var(--bg);
+      white-space: nowrap;
     }
-    a.btn.ok { border-color: var(--ok); color: var(--ok); }
-    a.btn.err { border-color: var(--err); color: var(--err); }
-    .hidden { display: none; }
-    .badge { font-size: 0.8rem; color: var(--muted); }
+    .badge.completed { color: var(--ok); border-color: color-mix(in oklab, var(--ok) 45%, var(--border)); background: color-mix(in oklab, var(--ok) 12%, transparent); }
+    .badge.running, .badge.queued { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 45%, var(--border)); background: color-mix(in oklab, var(--warn) 12%, transparent); }
+    .badge.failed { color: var(--err); border-color: color-mix(in oklab, var(--err) 45%, var(--border)); background: color-mix(in oklab, var(--err) 12%, transparent); }
+
+    /* Responsive Accessible Table */
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(420px, 65vh);
+      container-type: inline-size;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.86rem;
+    }
+    thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: var(--surface-alt);
+    }
+    th, td {
+      padding: 0.68rem 0.85rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    thead th {
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background: var(--surface);
+      font-family: var(--font-mono);
+      font-weight: 600;
+      font-size: 0.8rem;
+    }
+    tbody tr:last-child th, tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover th, tbody tr:hover td { background: var(--surface-alt); }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .artifact-links { display: inline-flex; gap: 0.45rem; align-items: center; }
+    .empty-row { text-align: center; color: var(--muted); padding: 1.5rem; }
+
+    @container (width < 600px) {
+      table, thead, tbody, tr, th, td { display: block; }
+      thead { display: none; }
+      tbody tr {
+        margin-block-end: 0.75rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      tbody th {
+        position: sticky;
+        inset-block-start: 0;
+        background: var(--surface-alt);
+      }
+      td { white-space: normal; display: flex; justify-content: space-between; gap: 0.75rem; }
+      table {
+        --label-2: "Preset";
+        --label-3: "Status";
+        --label-4: "Clean / Dup / Err";
+        --label-5: "Speed";
+        --label-6: "Artifacts";
+      }
+      td:nth-child(2)::before { content: var(--label-2); color: var(--muted); font-weight: 600; }
+      td:nth-child(3)::before { content: var(--label-3); color: var(--muted); font-weight: 600; }
+      td:nth-child(4)::before { content: var(--label-4); color: var(--muted); font-weight: 600; }
+      td:nth-child(5)::before { content: var(--label-5); color: var(--muted); font-weight: 600; }
+      td:nth-child(6)::before { content: var(--label-6); color: var(--muted); font-weight: 600; }
+    }
+
+    /* Code / API Tabs */
+    .tab-row { display: flex; gap: 0.4rem; margin-bottom: 0.65rem; align-items: center; }
+    .tab-btn {
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.35rem 0.75rem;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn[aria-selected="true"] {
+      color: var(--text);
+      border-color: var(--accent);
+      background: color-mix(in oklab, var(--accent) 12%, var(--surface));
+    }
+    pre.code {
+      margin: 0;
+      padding: 1rem;
+      border-radius: var(--radius-sm);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      line-height: 1.55;
+      overflow-x: auto;
+      max-height: 300px;
+    }
+
+    .footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+      padding-top: 1rem;
+    }
+    .hidden { display: none !important; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    @media (max-width: 820px) {
+      .hero { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .action-note { margin-left: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; scroll-behavior: auto !important; }
+    }
+
+    @media (forced-colors: active) {
+      .panel, .preset-card, .btn, .badge, .table-wrapper { border-color: CanvasText; }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <header>
-      <div>
-        <h1>FluxEngine</h1>
-        <p class="subtitle">Streaming Rust CSV cleaner · PII redaction · RAG chunking · Dead-letter quarantine</p>
+  <header class="navbar">
+    <div class="nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+          </svg>
+        </span>
+        <span>FluxEngine</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="#pipeline">Pipeline</a>
+        <a class="nav-link" href="#history">Jobs</a>
+        <a class="nav-link" href="#api">API</a>
+        <a class="nav-link" href="/metrics">Metrics</a>
+      </nav>
+      <div class="nav-actions">
+        <span id="healthPill" class="health-pill" aria-live="polite">
+          <span id="healthDot" class="dot"></span>
+          <span id="healthText">Checking</span>
+        </span>
+        <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle color theme" title="Toggle light/dark theme">
+          <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5" />
+            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+          </svg>
+        </button>
       </div>
-      <a class="badge" href="/metrics">/metrics</a>
-    </header>
+    </div>
+  </header>
 
-    <section class="card">
-      <div id="dropzone" class="dropzone" role="button" tabindex="0">
-        <p id="fileLabel" style="margin:0;">Drop a CSV file here or click to choose</p>
+  <main class="container">
+    <section class="hero">
+      <div>
+        <div class="eyebrow">Rust · Tokio · Redis Streams · PostgreSQL</div>
+        <h1>Clean messy CSVs before they break your database.</h1>
+        <p class="hero-copy">
+          Stream huge uploads straight to disk, redact sensitive PII, deduplicate with 64-bit hashes or O(1) Bloom filters, and quarantine every bad row into a downloadable dead-letter report.
+        </p>
+      </div>
+      <div class="kpi-strip" aria-label="Engine benchmarks">
+        <div class="kpi">
+          <div class="kpi-val">715K/s</div>
+          <div class="kpi-lbl">1M-row throughput</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val">17.7 MB</div>
+          <div class="kpi-lbl">Peak RSS @ 1M rows</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-val">49.1 MB</div>
+          <div class="kpi-lbl">Distroless image</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pipeline" class="panel" aria-labelledby="pipeline-heading">
+      <div class="panel-head">
+        <div>
+          <h2 id="pipeline-heading" class="panel-title">Run a Cleaning Pipeline</h2>
+          <p class="panel-sub">Choose a preset schema, drop a CSV file, preview the first 100 rows, or stream the full batch.</p>
+        </div>
+      </div>
+
+      <p class="step-label">1. Choose a preset</p>
+      <div id="presetGrid" class="preset-grid" role="group" aria-label="Pipeline presets"></div>
+      <div id="schemaBar" class="preset-meta" aria-live="polite"></div>
+
+      <p class="step-label">2. Upload your CSV</p>
+      <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-describedby="dzHint">
+        <div class="dz-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        </div>
+        <p class="dz-title">Drop your CSV file here, or click to browse</p>
+        <p id="dzHint" class="dz-hint">Streamed chunk-by-chunk to disk — safe for 100MB+ files.</p>
+        <div id="filePill" class="file-pill hidden">
+          <span id="fileNameText"></span>
+          <button id="clearFileBtn" class="file-clear" type="button" aria-label="Remove selected file">×</button>
+        </div>
         <input id="fileInput" type="file" accept=".csv,text/csv" class="hidden" />
       </div>
-      <div class="controls">
-        <label for="preset">Preset</label>
-        <select id="preset">
-          <option value="ecommerce_catalog">ecommerce_catalog</option>
-          <option value="fintech_ledger">fintech_ledger</option>
-          <option value="hr_candidates">hr_candidates</option>
-          <option value="ai_rag_prep">ai_rag_prep</option>
-        </select>
-        <button id="previewBtn" class="secondary" disabled>Dry-Run Preview (100 rows)</button>
-        <button id="runBtn" class="primary" disabled>Run Streaming Job</button>
+
+      <div class="action-bar">
+        <button id="previewBtn" class="btn" type="button" disabled>Dry-Run Preview (100 rows)</button>
+        <button id="runBtn" class="btn primary" type="button" disabled>Run Streaming Job</button>
+        <span id="activePresetNote" class="action-note"></span>
       </div>
     </section>
 
-    <section id="statusCard" class="card hidden">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong id="statusTitle">Status: queued</strong>
-        <span id="jobIdLabel" class="badge"></span>
+    <section id="statusCard" class="panel hidden" aria-live="polite">
+      <div class="panel-head">
+        <div>
+          <h2 id="statusTitle" class="panel-title">Preparing job…</h2>
+          <p id="statusSub" class="panel-sub mono"></p>
+        </div>
+        <span id="statusBadge" class="badge queued">○ queued</span>
       </div>
-      <div class="grid">
-        <div class="stat"><div class="stat-label">Total Rows</div><div id="sTotal" class="stat-value">0</div></div>
-        <div class="stat"><div class="stat-label">Clean</div><div id="sClean" class="stat-value ok">0</div></div>
-        <div class="stat"><div class="stat-label">Duplicates</div><div id="sDup" class="stat-value warn">0</div></div>
-        <div class="stat"><div class="stat-label">Invalid</div><div id="sInv" class="stat-value err">0</div></div>
-        <div class="stat"><div class="stat-label">Throughput</div><div id="sRps" class="stat-value">0/s</div></div>
+
+      <div class="stats-grid">
+        <div class="stat-box"><div class="stat-lbl">Total Rows</div><div id="sTotal" class="stat-val">0</div></div>
+        <div class="stat-box"><div class="stat-lbl">Clean</div><div id="sClean" class="stat-val ok-txt">0</div></div>
+        <div class="stat-box"><div class="stat-lbl">Duplicates</div><div id="sDup" class="stat-val warn-txt">0</div></div>
+        <div class="stat-box"><div class="stat-lbl">Quarantined</div><div id="sInv" class="stat-val err-txt">0</div></div>
+        <div class="stat-box"><div class="stat-lbl">Throughput</div><div id="sRps" class="stat-val">0/s</div></div>
       </div>
-      <div id="downloadRow" class="actions hidden">
+
+      <div class="ratio-bar" aria-label="Row outcome breakdown">
+        <div id="barClean" class="ratio-seg ok" style="width:0%"></div>
+        <div id="barDup" class="ratio-seg warn" style="width:0%"></div>
+        <div id="barErr" class="ratio-seg err" style="width:0%"></div>
+      </div>
+      <div class="ratio-legend">
+        <span><span class="legend-dot" style="background:var(--ok)"></span><span id="legClean">Clean: 0%</span></span>
+        <span><span class="legend-dot" style="background:var(--warn)"></span><span id="legDup">Duplicates: 0%</span></span>
+        <span><span class="legend-dot" style="background:var(--err)"></span><span id="legErr">Quarantined: 0%</span></span>
+      </div>
+
+      <div id="downloadRow" class="action-bar hidden">
         <a id="cleanLink" class="btn ok" href="#">Download Clean Output</a>
-        <a id="errLink" class="btn err" href="#">Download Dead-Letter errors.csv</a>
+        <a id="errLink" class="btn err" href="#">Download errors.csv</a>
       </div>
-      <pre id="rawOutput" class="hidden"></pre>
+
+      <pre id="rawOutput" class="code hidden" style="margin-top:1rem;"></pre>
     </section>
 
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
-        <strong>Recent Jobs</strong>
-        <button id="refreshBtn" class="secondary" style="padding:0.35rem 0.7rem;font-size:0.85rem;">Refresh</button>
+    <section id="history" class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 id="history-caption" class="panel-title">Recent Jobs</h2>
+          <p class="panel-sub">Persisted in PostgreSQL and processed via Redis Streams workers.</p>
+        </div>
+        <button id="refreshBtn" class="btn sm" type="button">Refresh</button>
       </div>
-      <div style="overflow-x:auto;">
-        <table style="width:100%;border-collapse:collapse;font-size:0.85rem;">
+      <div tabindex="0" role="region" aria-labelledby="history-caption" class="table-wrapper">
+        <table>
+          <caption class="sr-only">Recent FluxEngine jobs and download artifacts</caption>
           <thead>
-            <tr style="color:var(--muted);text-align:left;border-bottom:1px solid var(--border);">
-              <th style="padding:0.4rem;">Job ID</th>
-              <th style="padding:0.4rem;">Preset</th>
-              <th style="padding:0.4rem;">Status</th>
-              <th style="padding:0.4rem;">Clean / Dup / Err</th>
-              <th style="padding:0.4rem;">Artifacts</th>
+            <tr>
+              <th>Job ID</th>
+              <th>Preset</th>
+              <th>Status</th>
+              <th>Clean / Dup / Err</th>
+              <th>Speed</th>
+              <th>Artifacts</th>
             </tr>
           </thead>
           <tbody id="historyBody">
-            <tr><td colspan="5" style="padding:0.6rem;color:var(--muted);">No jobs yet.</td></tr>
+            <tr><td colspan="6" class="empty-row">Loading job history…</td></tr>
           </tbody>
         </table>
       </div>
     </section>
+
+    <section id="api" class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Quick API Integration</h2>
+          <p class="panel-sub">Automate CSV onboarding from any backend service.</p>
+        </div>
+        <button id="copySnippetBtn" class="btn sm" type="button">Copy</button>
+      </div>
+      <div class="tab-row" role="tablist" aria-label="API client language">
+        <button class="tab-btn" type="button" role="tab" data-lang="curl" aria-selected="true">cURL</button>
+        <button class="tab-btn" type="button" role="tab" data-lang="python" aria-selected="false">Python</button>
+        <button class="tab-btn" type="button" role="tab" data-lang="node" aria-selected="false">Node.js</button>
+      </div>
+      <pre id="snippetBox" class="code"></pre>
+    </section>
+
+    <p class="footer">FluxEngine · Open-source MIT · Built in Rust with zero <code>.unwrap()</code> in production paths</p>
   </main>
 
   <script>
+    const PRESETS = [
+      {
+        id: "fintech_ledger",
+        title: "FinTech Ledger",
+        desc: "Standardizes ISO dates, checks non-negative amounts, dedups by txn_id, and redacts PAN/phone PII.",
+        cols: ["txn_id", "account_email", "amount", "currency", "txn_date", "notes"],
+      },
+      {
+        id: "ecommerce_catalog",
+        title: "E-Commerce Catalog",
+        desc: "Normalizes SKU & currency, validates HTTP product URLs, checks prices, and strips HTML.",
+        cols: ["sku", "title", "price", "currency", "product_url", "description_html"],
+      },
+      {
+        id: "hr_candidates",
+        title: "HR Candidates",
+        desc: "Dedupes applicants by email, checks salary values, strips HTML, and masks phone/PAN PII.",
+        cols: ["candidate_id", "full_name", "email", "phone", "expected_ctc", "notes"],
+      },
+      {
+        id: "ai_rag_prep",
+        title: "AI / RAG Prep",
+        desc: "Strips HTML, redacts PII, deduplicates docs, and splits text into 500-char overlapping chunks.",
+        cols: ["doc_id", "title", "content_html"],
+      },
+    ];
+
+    const SNIPPETS = {
+      curl: `curl -F "preset=fintech_ledger" \\
+  -F "file=@ledger.csv" \\
+  -H "Idempotency-Key: batch-2025-01-15" \\
+  http://localhost:8080/v1/jobs`,
+      python: `import urllib.request
+
+# See examples/flux_client.py for full polling helper
+# Dry-run preview: POST /v1/jobs/preview
+# Live SSE stream: GET  /v1/jobs/<JOB_ID>/stream
+print("POST multipart 'preset' + 'file' to /v1/jobs")`,
+      node: `const form = new FormData();
+form.append("preset", "fintech_ledger");
+form.append("file", fileBlob, "ledger.csv");
+const job = await fetch("http://localhost:8080/v1/jobs", {
+  method: "POST",
+  body: form,
+}).then((r) => r.json());`,
+    };
+
+    let selectedPreset = "fintech_ledger";
+    let selectedFile = null;
+    let activeStream = null;
+    let activeLang = "curl";
+
+    const presetGrid = document.getElementById("presetGrid");
+    const schemaBar = document.getElementById("schemaBar");
+    const activePresetNote = document.getElementById("activePresetNote");
     const dropzone = document.getElementById("dropzone");
     const fileInput = document.getElementById("fileInput");
-    const fileLabel = document.getElementById("fileLabel");
-    const presetSel = document.getElementById("preset");
+    const filePill = document.getElementById("filePill");
+    const fileNameText = document.getElementById("fileNameText");
+    const clearFileBtn = document.getElementById("clearFileBtn");
     const previewBtn = document.getElementById("previewBtn");
     const runBtn = document.getElementById("runBtn");
     const statusCard = document.getElementById("statusCard");
     const statusTitle = document.getElementById("statusTitle");
-    const jobIdLabel = document.getElementById("jobIdLabel");
+    const statusSub = document.getElementById("statusSub");
+    const statusBadge = document.getElementById("statusBadge");
     const downloadRow = document.getElementById("downloadRow");
     const cleanLink = document.getElementById("cleanLink");
     const errLink = document.getElementById("errLink");
     const rawOutput = document.getElementById("rawOutput");
+    const historyBody = document.getElementById("historyBody");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const snippetBox = document.getElementById("snippetBox");
+    const copySnippetBtn = document.getElementById("copySnippetBtn");
+    const themeToggle = document.getElementById("themeToggle");
 
-    let selectedFile = null;
-    let activeStream = null;
+    function renderPresets() {
+      presetGrid.replaceChildren();
+      for (const p of PRESETS) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "preset-card";
+        btn.setAttribute("aria-pressed", String(p.id === selectedPreset));
+
+        const title = document.createElement("div");
+        title.className = "preset-name";
+        title.textContent = p.title;
+        if (p.id === selectedPreset) {
+          const check = document.createElement("span");
+          check.textContent = "✓";
+          check.className = "ok-txt";
+          check.setAttribute("aria-hidden", "true");
+          title.appendChild(check);
+        }
+
+        const desc = document.createElement("p");
+        desc.className = "preset-desc";
+        desc.textContent = p.desc;
+
+        btn.append(title, desc);
+        btn.addEventListener("click", () => {
+          selectedPreset = p.id;
+          renderPresets();
+        });
+        presetGrid.appendChild(btn);
+      }
+
+      const active = PRESETS.find((p) => p.id === selectedPreset) || PRESETS[0];
+      schemaBar.replaceChildren();
+      const lbl = document.createElement("span");
+      lbl.className = "schema-label";
+      lbl.textContent = "Expected CSV headers:";
+      schemaBar.appendChild(lbl);
+      for (const col of active.cols) {
+        const chip = document.createElement("span");
+        chip.className = "col-chip";
+        chip.textContent = col;
+        schemaBar.appendChild(chip);
+      }
+      activePresetNote.textContent = `Preset: ${active.id}`;
+    }
 
     function setFile(file) {
       selectedFile = file;
-      fileLabel.textContent = file ? `${file.name} (${(file.size / 1024).toFixed(1)} KB)` : "Drop a CSV file here or click to choose";
+      if (file) {
+        const kb = file.size / 1024;
+        const sizeLabel = kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
+        fileNameText.textContent = `${file.name} · ${sizeLabel}`;
+        filePill.classList.remove("hidden");
+      } else {
+        filePill.classList.add("hidden");
+        fileInput.value = "";
+      }
       previewBtn.disabled = !file;
       runBtn.disabled = !file;
+    }
+
+    function setBadge(status) {
+      const icons = { completed: "●", running: "◔", queued: "○", failed: "✕" };
+      statusBadge.className = `badge ${status}`;
+      statusBadge.textContent = `${icons[status] || "○"} ${status}`;
     }
 
     function updateStats({ total = 0, clean = 0, duplicates = 0, invalid = 0, rows_per_sec = 0 }) {
@@ -221,10 +959,33 @@
       document.getElementById("sDup").textContent = duplicates.toLocaleString();
       document.getElementById("sInv").textContent = invalid.toLocaleString();
       document.getElementById("sRps").textContent = `${Math.round(rows_per_sec).toLocaleString()}/s`;
+
+      const denom = Math.max(total, 1);
+      const cp = ((clean / denom) * 100).toFixed(1);
+      const dp = ((duplicates / denom) * 100).toFixed(1);
+      const ep = ((invalid / denom) * 100).toFixed(1);
+      document.getElementById("barClean").style.width = `${cp}%`;
+      document.getElementById("barDup").style.width = `${dp}%`;
+      document.getElementById("barErr").style.width = `${ep}%`;
+      document.getElementById("legClean").textContent = `Clean: ${cp}%`;
+      document.getElementById("legDup").textContent = `Duplicates: ${dp}%`;
+      document.getElementById("legErr").textContent = `Quarantined: ${ep}%`;
     }
 
-    dropzone.addEventListener("click", () => fileInput.click());
-    dropzone.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") fileInput.click(); });
+    dropzone.addEventListener("click", (e) => {
+      if (e.target === clearFileBtn) return;
+      fileInput.click();
+    });
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    clearFileBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setFile(null);
+    });
     fileInput.addEventListener("change", () => setFile(fileInput.files[0] || null));
     dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("drag"); });
     dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
@@ -237,20 +998,25 @@
     previewBtn.addEventListener("click", async () => {
       if (!selectedFile) return;
       const fd = new FormData();
-      fd.append("preset", presetSel.value);
+      fd.append("preset", selectedPreset);
       fd.append("file", selectedFile);
       statusCard.classList.remove("hidden");
       downloadRow.classList.add("hidden");
-      statusTitle.textContent = "Previewing first 100 rows...";
+      setBadge("running");
+      statusTitle.textContent = "Previewing first 100 rows…";
+      statusSub.textContent = selectedFile.name;
+
       const res = await fetch("/v1/jobs/preview", { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) {
+        setBadge("failed");
         statusTitle.textContent = "Preview failed";
         rawOutput.textContent = JSON.stringify(data, null, 2);
         rawOutput.classList.remove("hidden");
         return;
       }
-      statusTitle.textContent = `Preview complete (${data.sampled_rows} sampled)`;
+      setBadge("completed");
+      statusTitle.textContent = `Dry-Run Preview (${data.sampled_rows} rows sampled)`;
       updateStats({
         total: data.sampled_rows,
         clean: data.clean_count,
@@ -266,34 +1032,39 @@
       if (!selectedFile) return;
       if (activeStream) { activeStream.close(); activeStream = null; }
       const fd = new FormData();
-      fd.append("preset", presetSel.value);
+      fd.append("preset", selectedPreset);
       fd.append("file", selectedFile);
+
       statusCard.classList.remove("hidden");
       downloadRow.classList.add("hidden");
       rawOutput.classList.add("hidden");
-      statusTitle.textContent = "Uploading stream...";
+      setBadge("queued");
+      statusTitle.textContent = "Uploading stream to disk…";
+      statusSub.textContent = selectedFile.name;
 
       const res = await fetch("/v1/jobs", { method: "POST", body: fd });
       const job = await res.json();
       if (!res.ok) {
+        setBadge("failed");
         statusTitle.textContent = "Upload failed";
         rawOutput.textContent = JSON.stringify(job, null, 2);
         rawOutput.classList.remove("hidden");
         return;
       }
 
-      jobIdLabel.textContent = job.id;
-      statusTitle.textContent = "Status: running (SSE live)";
+      statusSub.textContent = `Job ID: ${job.id}`;
+      setBadge("running");
+      statusTitle.textContent = "Streaming through Rust worker…";
       activeStream = new EventSource(`/v1/jobs/${job.id}/stream`);
 
       activeStream.addEventListener("progress", (ev) => {
-        const msg = JSON.parse(ev.data);
-        updateStats(msg);
+        updateStats(JSON.parse(ev.data));
       });
       activeStream.addEventListener("completed", (ev) => {
         const msg = JSON.parse(ev.data);
         updateStats(msg.stats);
-        statusTitle.textContent = `Status: completed in ${msg.stats.wall_ms.toFixed(1)} ms`;
+        setBadge("completed");
+        statusTitle.textContent = `Completed in ${msg.stats.wall_ms.toFixed(1)} ms`;
         cleanLink.href = `/v1/jobs/${job.id}/clean`;
         errLink.href = `/v1/jobs/${job.id}/errors`;
         downloadRow.classList.remove("hidden");
@@ -303,42 +1074,131 @@
       });
       activeStream.addEventListener("failed", (ev) => {
         const msg = JSON.parse(ev.data);
-        statusTitle.textContent = `Status: failed — ${msg.error}`;
+        setBadge("failed");
+        statusTitle.textContent = `Job failed: ${msg.error}`;
         activeStream.close();
         activeStream = null;
         loadHistory();
       });
     });
 
-    const historyBody = document.getElementById("historyBody");
-    const refreshBtn = document.getElementById("refreshBtn");
-
     async function loadHistory() {
       try {
         const res = await fetch("/v1/jobs");
         if (!res.ok) return;
         const jobs = await res.json();
+        historyBody.replaceChildren();
         if (!jobs.length) {
-          historyBody.innerHTML = '<tr><td colspan="5" style="padding:0.6rem;color:var(--muted);">No jobs yet.</td></tr>';
+          const tr = document.createElement("tr");
+          const td = document.createElement("td");
+          td.colSpan = 6;
+          td.className = "empty-row";
+          td.textContent = "No jobs yet — drop a CSV above to run your first pipeline.";
+          tr.appendChild(td);
+          historyBody.appendChild(tr);
           return;
         }
-        historyBody.innerHTML = jobs.map((j) => {
-          const stats = j.stats ? `${j.stats.clean} / ${j.stats.duplicates} / ${j.stats.invalid}` : "—";
-          const links = j.status === "completed"
-            ? `<a href="/v1/jobs/${j.id}/clean" style="color:var(--ok);">clean</a> · <a href="/v1/jobs/${j.id}/errors" style="color:var(--err);">errors</a>`
+        const icons = { completed: "●", running: "◔", queued: "○", failed: "✕" };
+        for (const j of jobs) {
+          const tr = document.createElement("tr");
+
+          const th = document.createElement("th");
+          th.scope = "row";
+          th.title = j.id;
+          th.textContent = `${j.id.slice(0, 8)}…`;
+
+          const tdPreset = document.createElement("td");
+          tdPreset.textContent = j.pipeline;
+
+          const tdStatus = document.createElement("td");
+          const badge = document.createElement("span");
+          badge.className = `badge ${j.status}`;
+          badge.textContent = `${icons[j.status] || "○"} ${j.status}`;
+          tdStatus.appendChild(badge);
+
+          const tdCounts = document.createElement("td");
+          tdCounts.className = "mono";
+          tdCounts.textContent = j.stats
+            ? `${j.stats.clean.toLocaleString()} / ${j.stats.duplicates.toLocaleString()} / ${j.stats.invalid.toLocaleString()}`
             : "—";
-          return `<tr style="border-bottom:1px solid var(--border);">
-            <td style="padding:0.4rem;font-family:monospace;">${j.id.slice(0, 8)}…</td>
-            <td style="padding:0.4rem;">${j.pipeline}</td>
-            <td style="padding:0.4rem;">${j.status}</td>
-            <td style="padding:0.4rem;font-variant-numeric:tabular-nums;">${stats}</td>
-            <td style="padding:0.4rem;">${links}</td>
-          </tr>`;
-        }).join("");
+
+          const tdSpeed = document.createElement("td");
+          tdSpeed.className = "mono";
+          tdSpeed.textContent = j.stats ? `${Math.round(j.stats.rows_per_sec).toLocaleString()}/s` : "—";
+
+          const tdArt = document.createElement("td");
+          if (j.status === "completed") {
+            const wrap = document.createElement("span");
+            wrap.className = "artifact-links";
+            const aClean = document.createElement("a");
+            aClean.className = "btn sm ok";
+            aClean.href = `/v1/jobs/${j.id}/clean`;
+            aClean.textContent = "Clean";
+            const aErr = document.createElement("a");
+            aErr.className = "btn sm err";
+            aErr.href = `/v1/jobs/${j.id}/errors`;
+            aErr.textContent = "Errors";
+            wrap.append(aClean, aErr);
+            tdArt.appendChild(wrap);
+          } else {
+            tdArt.textContent = "—";
+          }
+
+          tr.append(th, tdPreset, tdStatus, tdCounts, tdSpeed, tdArt);
+          historyBody.appendChild(tr);
+        }
       } catch (_) {}
     }
 
+    async function checkHealth() {
+      const dot = document.getElementById("healthDot");
+      const txt = document.getElementById("healthText");
+      try {
+        const res = await fetch("/healthz");
+        if (res.ok) {
+          dot.className = "dot ok";
+          txt.textContent = "Healthy";
+          return;
+        }
+      } catch (_) {}
+      dot.className = "dot err";
+      txt.textContent = "Offline";
+    }
+
+    function renderSnippet() {
+      snippetBox.textContent = SNIPPETS[activeLang];
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        b.setAttribute("aria-selected", String(b.dataset.lang === activeLang));
+      });
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        activeLang = b.dataset.lang;
+        renderSnippet();
+      });
+    });
+
+    copySnippetBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(SNIPPETS[activeLang]);
+        copySnippetBtn.textContent = "Copied!";
+        setTimeout(() => { copySnippetBtn.textContent = "Copy"; }, 1200);
+      } catch (_) {}
+    });
+
+    themeToggle.addEventListener("click", () => {
+      const root = document.documentElement;
+      const current = root.getAttribute("data-theme") ||
+        (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      const next = current === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+    });
+
     refreshBtn.addEventListener("click", loadHistory);
+    renderPresets();
+    renderSnippet();
+    checkHealth();
     loadHistory();
   </script>
 </body>
