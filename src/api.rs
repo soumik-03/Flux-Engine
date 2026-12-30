@@ -27,6 +27,7 @@ use crate::engine::spec::{OutputFormat, PipelineSpec};
 use crate::error::AppError;
 use crate::queue::JobQueue;
 use crate::rate_limit::RateLimiter;
+use crate::report::generate_job_pdf;
 use crate::store::{JobRecord, JobResponse, JobStatus, JobStore};
 use crate::telemetry::Metrics;
 use crate::webhook::WebhookSender;
@@ -100,6 +101,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/jobs/{id}/stream", get(stream_job_events))
         .route("/v1/jobs/{id}/clean", get(download_clean))
         .route("/v1/jobs/{id}/errors", get(download_errors))
+        .route("/v1/jobs/{id}/report.pdf", get(download_report_pdf))
         .merge(jobs_upload)
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -537,4 +539,33 @@ async fn download_errors(
         format!("errors-{id}.csv"),
     )
     .await
+}
+
+async fn download_report_pdf(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Response, AppError> {
+    let job = state
+        .store
+        .get_job(id)
+        .await?
+        .ok_or_else(|| AppError::NotFound { id: id.to_string() })?;
+    if job.status != JobStatus::Completed {
+        return Err(AppError::ArtifactNotReady {
+            id: id.to_string(),
+            kind: "report.pdf",
+        });
+    }
+
+    let pdf_bytes = tokio::task::spawn_blocking(move || generate_job_pdf(&job))
+        .await
+        .map_err(|e| AppError::Internal(format!("pdf task panicked: {e}")))??;
+
+    let disposition = format!("inline; filename=\"flux-report-{id}.pdf\"");
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/pdf")
+        .header(header::CONTENT_DISPOSITION, disposition)
+        .body(Body::from(pdf_bytes))
+        .map_err(|e| AppError::Internal(format!("failed to build pdf response: {e}")))
 }

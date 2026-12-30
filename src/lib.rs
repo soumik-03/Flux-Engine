@@ -3,6 +3,7 @@ pub mod engine;
 pub mod error;
 pub mod queue;
 pub mod rate_limit;
+pub mod report;
 pub mod store;
 pub mod store_postgres;
 pub mod telemetry;

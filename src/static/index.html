@@ -831,8 +831,9 @@
         </div>
 
         <div class="sim-downloads hidden" id="dlRow">
-          <a class="sim-dl ok" id="cleanLink" href="#">Download Clean Output</a>
-          <a class="sim-dl err" id="errLink" href="#">Download errors.csv</a>
+          <a class="sim-dl ok" id="cleanLink" href="#">Clean Output</a>
+          <a class="sim-dl err" id="errLink" href="#">errors.csv</a>
+          <a class="sim-dl" style="color:#93C5FD;border-color:rgba(29,91,255,0.55);background:rgba(29,91,255,0.14);" id="pdfLink" href="#" target="_blank" rel="noopener">PDF Report</a>
         </div>
       </div>
     </section>
@@ -953,8 +954,9 @@
             <div class="q-box" id="q-body">Drop a CSV above or click any job row on the left to inspect quarantined lines and download clean/error artifacts.</div>
           </div>
           <div class="sim-downloads hidden" id="q-downloads">
-            <a class="sim-dl ok" id="qCleanLink" href="#">Clean Output</a>
+            <a class="sim-dl ok" id="qCleanLink" href="#">Clean</a>
             <a class="sim-dl err" id="qErrLink" href="#">errors.csv</a>
+            <a class="sim-dl" style="color:#93C5FD;border-color:rgba(29,91,255,0.55);background:rgba(29,91,255,0.14);" id="qPdfLink" href="#" target="_blank" rel="noopener">PDF Report</a>
           </div>
         </div>
       </div>
@@ -1210,6 +1212,7 @@ curl -OJ ${origin}/v1/jobs/<JOB_ID>/errors`,
         );
         cleanLink.href = `/v1/jobs/${job.id}/clean`;
         errLink.href = `/v1/jobs/${job.id}/errors`;
+        document.getElementById("pdfLink").href = `/v1/jobs/${job.id}/report.pdf`;
         dlRow.classList.remove("hidden");
         activeStream.close();
         activeStream = null;
@@ -1242,6 +1245,7 @@ curl -OJ ${origin}/v1/jobs/<JOB_ID>/errors`,
 
       document.getElementById("qCleanLink").href = `/v1/jobs/${job.id}/clean`;
       document.getElementById("qErrLink").href = `/v1/jobs/${job.id}/errors`;
+      document.getElementById("qPdfLink").href = `/v1/jobs/${job.id}/report.pdf`;
       qDl.classList.remove("hidden");
 
       qBody.textContent = "Loading errors.csv sample...";
