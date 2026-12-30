@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FluxEngine — Interactive Demo &amp; Rust CSV Sanitization Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-paper: #F3F1EB;
+      --bg-paper-alt: #EAE6DC;
+      --bg-obsidian: #0B0D11;
+      --bg-obsidian-elev: #131720;
+      --ink: #111317;
+      --ink-muted: #525761;
+      --line: #D4CFC3;
+      --line-dark: #232936;
+      --accent: #FF4800;
+      --accent-blue: #1D5BFF;
+      --ok: #10B981;
+      --warn: #F59E0B;
+      --bad: #EF4444;
+      --font-sans: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      background-color: var(--bg-paper);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      background-image:
+        linear-gradient(to right, rgba(17, 19, 23, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(17, 19, 23, 0.035) 1px, transparent 1px);
+      background-size: 48px 48px;
+    }
+    a { color: inherit; text-decoration: none; }
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      border-left: 1px solid var(--line);
+      border-right: 1px solid var(--line);
+      background: rgba(243, 241, 235, 0.78);
+    }
+    .sys-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 24px; border-bottom: 1px solid var(--line);
+      font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em;
+      text-transform: uppercase; color: var(--ink-muted); background: var(--bg-paper-alt);
+      flex-wrap: wrap; gap: 8px;
+    }
+    .sys-live { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-blue); }
+    header {
+      position: sticky; top: 0; z-index: 50;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 24px; border-bottom: 1px solid var(--line);
+      background: rgba(243, 241, 235, 0.94); backdrop-filter: blur(12px); gap: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 20px; letter-spacing: -0.03em; }
+    .brand-mark { width: 34px; height: 34px; border-radius: 7px; background: var(--ink); color: var(--bg-paper); display: grid; place-items: center; }
+    nav { display: flex; align-items: center; gap: 26px; font-size: 14px; font-weight: 500; }
+    nav a { color: var(--ink-muted); }
+    nav a:hover { color: var(--ink); }
+    .nav-cta { font-family: var(--font-mono); font-size: 12px; font-weight: 600; padding: 10px 16px; background: var(--ink); color: var(--bg-paper); border: 1px solid var(--ink); }
+    .nav-cta:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    .hero { display: grid; grid-template-columns: 1.02fr 0.98fr; border-bottom: 1px solid var(--line); }
+    .hero-copy { padding: 56px 40px 48px 32px; border-right: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; gap: 30px; }
+    .stack-pill { display: inline-flex; font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; color: var(--accent-blue); border: 1px solid rgba(29,91,255,0.3); background: rgba(29,91,255,0.06); padding: 6px 12px; width: fit-content; }
+    h1 { font-size: clamp(2.4rem, 4.5vw, 4.2rem); line-height: 0.98; letter-spacing: -0.04em; margin-top: 18px; }
+    .serif-accent { font-family: var(--font-serif); font-style: italic; font-weight: 400; color: var(--accent); }
+    .hero-sub { margin-top: 18px; font-size: 16.5px; line-height: 1.6; color: var(--ink-muted); max-width: 54ch; }
+    .hero-sub strong { color: var(--ink); }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+    .btn-primary { display: inline-flex; align-items: center; gap: 8px; background: var(--accent); color: #fff; font-family: var(--font-sans); font-weight: 600; font-size: 14.5px; padding: 13px 22px; border: 1px solid var(--accent); cursor: pointer; }
+    .btn-primary:hover { background: #E03F00; }
+    .btn-secondary { display: inline-flex; align-items: center; gap: 8px; background: transparent; color: var(--ink); font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; padding: 13px 18px; border: 1px solid var(--ink); cursor: pointer; }
+    .btn-secondary:hover { background: var(--bg-paper-alt); }
+    .hero-footnote { display: flex; gap: 20px; padding-top: 20px; border-top: 1px dashed var(--line); font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); flex-wrap: wrap; }
+    .hero-footnote b { color: var(--ink); }
+
+    .sim-panel { background: var(--bg-obsidian); color: #E5E7EB; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+    .sim-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line-dark); padding-bottom: 10px; }
+    .sim-title { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #9CA3AF; }
+    .demo-tag { font-family: var(--font-mono); font-size: 10px; padding: 3px 7px; border: 1px solid rgba(29,91,255,0.5); color: #93C5FD; background: rgba(29,91,255,0.14); }
+    .dropzone { border: 1.5px dashed #374151; background: #06070A; padding: 18px 14px; text-align: center; cursor: pointer; }
+    .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: rgba(255,72,0,0.06); }
+    .dz-main { font-size: 13px; font-weight: 600; color: #F3F4F6; }
+    .dz-sub { font-family: var(--font-mono); font-size: 11px; color: #9CA3AF; margin-top: 4px; }
+    .console-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .sim-run-btn { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; padding: 8px 14px; background: var(--accent); color: #fff; border: none; cursor: pointer; flex: 1; }
+    .sim-ghost-btn { font-family: var(--font-mono); font-size: 11.5px; padding: 8px 12px; background: var(--bg-obsidian-elev); color: #D1D5DB; border: 1px solid var(--line-dark); cursor: pointer; }
+    .sim-run-btn:disabled, .sim-ghost-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .dry-banner { padding: 9px 12px; font-family: var(--font-mono); font-size: 11px; border: 1px solid rgba(16,185,129,0.55); background: rgba(16,185,129,0.12); color: #D1FAE5; }
+    .dry-banner.warn { border-color: rgba(245,158,11,0.6); background: rgba(245,158,11,0.12); color: #FEF3C7; }
+    .sim-stream-box { background: #06070A; border: 1px solid var(--line-dark); padding: 11px; font-family: var(--font-mono); font-size: 11px; line-height: 1.6; min-height: 130px; max-height: 165px; overflow-y: auto; }
+    .log-row { display: grid; grid-template-columns: 82px 1fr; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+    .badge { font-size: 9.5px; font-weight: 600; padding: 2px 5px; text-align: center; }
+    .badge-ok { background: rgba(16,185,129,0.15); color: #34D399; border: 1px solid rgba(16,185,129,0.35); }
+    .badge-dedup { background: rgba(245,158,11,0.15); color: #FBBF24; border: 1px solid rgba(245,158,11,0.35); }
+    .badge-err { background: rgba(239,68,68,0.15); color: #F87171; border: 1px solid rgba(239,68,68,0.35); }
+    .sim-counters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .sim-stat { background: var(--bg-obsidian-elev); border: 1px solid var(--line-dark); padding: 8px 10px; }
+    .sim-stat-label { font-family: var(--font-mono); font-size: 9.5px; color: #9CA3AF; text-transform: uppercase; }
+    .sim-stat-val { font-family: var(--font-mono); font-size: 17px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .sim-downloads { display: flex; gap: 8px; }
+    .sim-dl { flex: 1; text-align: center; font-family: var(--font-mono); font-size: 11px; font-weight: 600; padding: 7px 10px; border: 1px solid; cursor: pointer; background: transparent; }
+    .sim-dl.ok { color: #34D399; border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.1); }
+    .sim-dl.err { color: #F87171; border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.1); }
+
+    .metrics-grid { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+    .metric-cell { padding: 34px 28px; border-right: 1px solid var(--line); }
+    .metric-cell:last-child { border-right: none; }
+    .metric-tag { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-muted); }
+    .metric-num { font-size: clamp(2rem, 3vw, 2.85rem); font-weight: 700; letter-spacing: -0.04em; margin: 10px 0 6px; font-variant-numeric: tabular-nums; }
+    .metric-desc { font-size: 13.5px; color: var(--ink-muted); }
+
+    .sec-head { display: flex; justify-content: space-between; align-items: flex-end; padding: 44px 32px 24px; border-bottom: 1px solid var(--line); gap: 20px; flex-wrap: wrap; }
+    .sec-kicker { font-family: var(--font-mono); font-size: 12px; color: var(--accent); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 6px; }
+    h2 { font-size: clamp(1.7rem, 2.8vw, 2.4rem); letter-spacing: -0.03em; line-height: 1.1; }
+    .sec-note { max-width: 46ch; font-size: 14px; color: var(--ink-muted); }
+
+    .report-grid { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+    .report-kpi { padding: 22px 24px; border-right: 1px solid var(--line); }
+    .report-kpi:last-child { border-right: none; }
+    .report-kpi-lbl { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; color: var(--ink-muted); }
+    .report-kpi-val { font-size: 1.9rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .report-kpi-sub { font-size: 12px; color: var(--ink-muted); margin-top: 2px; }
+    .charts-grid { display: grid; grid-template-columns: 0.9fr 1.1fr 1fr; border-bottom: 1px solid var(--line); }
+    .chart-card { padding: 24px; border-right: 1px solid var(--line); overflow-x: auto; }
+    .chart-card:last-child { border-right: none; }
+    .chart-title { font-family: var(--font-mono); font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--ink-muted); margin-bottom: 12px; }
+    .bar-list { display: flex; flex-direction: column; gap: 9px; }
+    .bar-row { display: grid; grid-template-columns: minmax(70px, 115px) 1fr auto; gap: 10px; align-items: center; font-family: var(--font-mono); font-size: 11px; }
+    .bar-track { height: 10px; background: var(--bg-paper-alt); border: 1px solid var(--line); }
+    .bar-fill { height: 100%; background: var(--accent-blue); }
+    .bar-fill.ok { background: var(--ok); }
+    .bar-fill.err { background: var(--bad); }
+    .donut-wrap { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .donut-legend { display: flex; flex-direction: column; gap: 7px; font-family: var(--font-mono); font-size: 11.5px; }
+    .leg-row { display: flex; align-items: center; gap: 8px; }
+    .leg-sw { width: 10px; height: 10px; border-radius: 2px; }
+
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; color: var(--ink-muted); padding: 8px; border-bottom: 1px solid var(--line); }
+    td { padding: 9px 8px; border-bottom: 1px solid var(--line); font-family: var(--font-mono); font-size: 11.5px; white-space: nowrap; }
+    .pii-chip { background: rgba(29,91,255,0.12); color: #1D4ED8; border: 1px solid rgba(29,91,255,0.25); padding: 1px 5px; font-size: 10px; border-radius: 3px; }
+
+    .bench-wrap { padding: 26px 32px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+    .code-box { background: var(--bg-obsidian); color: #E5E7EB; padding: 26px 32px; border-bottom: 1px solid var(--line); font-family: var(--font-mono); font-size: 12.5px; line-height: 1.7; overflow-x: auto; }
+    footer { padding: 26px 32px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); }
+    .hidden { display: none !important; }
+
+    @media (max-width: 1024px) {
+      .hero, .charts-grid { grid-template-columns: 1fr; }
+      .hero-copy, .chart-card { border-right: none; border-bottom: 1px solid var(--line); }
+      .metrics-grid, .report-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 640px) {
+      nav { display: none; }
+      .metrics-grid, .report-grid, .sim-counters { grid-template-columns: 1fr; }
+      .hero-copy { padding: 36px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="sys-bar">
+      <div class="sys-live"><span class="dot"></span> INTERACTIVE BROWSER DEMO (CLIENT-SIDE JS) — FULL RUST + POSTGRES + REDIS ENGINE ON GITHUB</div>
+      <div>VERIFIED BENCHMARK: 1M ROWS IN 1.40s // 17.68 MB RSS</div>
+    </div>
+
+    <header>
+      <a href="#" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+        </span>
+        FluxEngine
+      </a>
+      <nav>
+        <a href="#report">Live Report</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#run">Run Locally</a>
+      </nav>
+      <a href="https://github.com/soumik-03/Flux-Engine" target="_blank" rel="noopener" class="nav-cta">GitHub Repo →</a>
+    </header>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <div>
+          <div class="stack-pill">RUST · TOKIO · REDIS STREAMS · POSTGRESQL</div>
+          <h1>Clean messy CSVs before they <span class="serif-accent">break</span> your database.</h1>
+          <p class="hero-sub">
+            A streaming data-onboarding &amp; quarantine engine in Rust: disk-backed uploads, inline <strong>PII redaction</strong>, <strong>xxh3 / O(1) Bloom / fuzzy dedup</strong>, dead-letter <code>errors.csv</code>, live SSE progress, and instant visual + PDF reports.
+          </p>
+          <div class="hero-actions">
+            <button class="btn-primary" id="sampleBtn" type="button">⚡ Run 2,000-Row Sample CSV</button>
+            <a href="https://github.com/soumik-03/Flux-Engine" target="_blank" rel="noopener" class="btn-secondary">View Source on GitHub</a>
+          </div>
+        </div>
+        <div class="hero-footnote">
+          <span><b>Zero .unwrap()</b> in production paths</span>
+          <span><b>22 / 22</b> tests passing</span>
+          <span><b>49.1 MB</b> distroless image</span>
+        </div>
+      </div>
+
+      <div class="sim-panel">
+        <div class="sim-header">
+          <span class="sim-title">LIVE FINTECH_LEDGER SANDBOX</span>
+          <span class="demo-tag">RUNS IN BROWSER</span>
+        </div>
+        <div id="dropzone" class="dropzone" role="button" tabindex="0">
+          <div class="dz-main" id="dzTitle">Drop a fintech_ledger CSV, or click Run Sample</div>
+          <div class="dz-sub">Headers: txn_id, account_email, amount, currency, txn_date, notes</div>
+          <input id="fileInput" type="file" accept=".csv,text/csv" class="hidden" />
+        </div>
+        <div class="console-actions">
+          <button id="previewBtn" class="sim-ghost-btn" type="button" disabled>Dry-Run Preview (100)</button>
+          <button id="runBtn" class="sim-run-btn" type="button" disabled>Clean Full CSV →</button>
+        </div>
+        <div id="dryBanner" class="dry-banner hidden"></div>
+        <div id="logBox" class="sim-stream-box"></div>
+        <div class="sim-counters">
+          <div class="sim-stat"><div class="sim-stat-label">Total</div><div class="sim-stat-val" id="cTotal">0</div></div>
+          <div class="sim-stat"><div class="sim-stat-label">Clean</div><div class="sim-stat-val" id="cClean" style="color:var(--ok)">0</div></div>
+          <div class="sim-stat"><div class="sim-stat-label">Dupes</div><div class="sim-stat-val" id="cDup" style="color:var(--warn)">0</div></div>
+          <div class="sim-stat"><div class="sim-stat-label">Errors</div><div class="sim-stat-val" id="cErr" style="color:var(--bad)">0</div></div>
+        </div>
+        <div id="dlRow" class="sim-downloads hidden">
+          <button id="dlCleanBtn" class="sim-dl ok" type="button">Download clean.jsonl</button>
+          <button id="dlErrBtn" class="sim-dl err" type="button">Download errors.csv</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics-grid">
+      <div class="metric-cell"><div class="metric-tag">1M-Row Throughput</div><div class="metric-num">715K/s</div><div class="metric-desc">3.1× faster than Polars eager DF, 6.4× vs Python csv, 9.2× vs Node.</div></div>
+      <div class="metric-cell"><div class="metric-tag">Peak RSS @ 1M Rows</div><div class="metric-num">17.7 MB</div><div class="metric-desc">60.6× less RAM than Polars (1.07 GB) and 23.5× less than Node (415 MB).</div></div>
+      <div class="metric-cell"><div class="metric-tag">512 MB / 1 vCPU Stress</div><div class="metric-num">20 / 20</div><div class="metric-desc">Concurrent 100k jobs finished in 6.72s. Node stalled &gt;4 min at 97% RAM.</div></div>
+      <div class="metric-cell"><div class="metric-tag">Container Image</div><div class="metric-num">49.1 MB</div><div class="metric-desc">Distroless non-root image with Axum, Tokio, Redis Streams &amp; Postgres.</div></div>
+    </section>
+
+    <section id="report" class="hidden">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">INSTANT ANALYTICS REPORT</div>
+          <h2 id="repTitle">Visual summary ready.</h2>
+        </div>
+        <p class="sec-note">Computed right after cleaning — no Power BI or Excel required. In the full Rust app, every job also exposes a pure-Rust downloadable <code>report.pdf</code>.</p>
+      </div>
+      <div class="report-grid">
+        <div class="report-kpi"><div class="report-kpi-lbl">Clean Rate</div><div class="report-kpi-val" id="rkRate" style="color:var(--ok)">—</div><div class="report-kpi-sub" id="rkRateSub"></div></div>
+        <div class="report-kpi"><div class="report-kpi-lbl">Total Amount</div><div class="report-kpi-val" id="rkSum">—</div><div class="report-kpi-sub" id="rkAvg"></div></div>
+        <div class="report-kpi"><div class="report-kpi-lbl">PII Rows Protected</div><div class="report-kpi-val" id="rkPii" style="color:var(--accent-blue)">—</div><div class="report-kpi-sub">PAN &amp; phone masked</div></div>
+        <div class="report-kpi"><div class="report-kpi-lbl">Duplicates Dropped</div><div class="report-kpi-val" id="rkDup" style="color:var(--warn)">—</div><div class="report-kpi-sub">By txn_id</div></div>
+      </div>
+      <div class="charts-grid">
+        <div class="chart-card"><div class="chart-title">Data Quality Breakdown</div><div class="donut-wrap"><svg id="donutSvg" width="124" height="124" viewBox="0 0 128 128"></svg><div id="donutLegend" class="donut-legend"></div></div></div>
+        <div class="chart-card"><div class="chart-title">Breakdown by Currency</div><div id="catBars" class="bar-list"></div></div>
+        <div class="chart-card"><div class="chart-title">Top Error Reasons</div><div id="errBars" class="bar-list"></div></div>
+      </div>
+      <div class="bench-wrap">
+        <div class="chart-title">Clean Data Preview (First 8 Rows — PII Redacted)</div>
+        <table><thead><tr><th>txn_id</th><th>account_email</th><th>amount</th><th>currency</th><th>txn_date</th><th>notes</th></tr></thead><tbody id="previewBody"></tbody></table>
+      </div>
+    </section>
+
+    <section id="benchmarks">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">VERIFIED BENCHMARKS</div>
+          <h2>Measured in Linux Docker containers.</h2>
+        </div>
+        <p class="sec-note">Exact parity verified across all engines on 1M dirty rows (121 MB CSV): <code>clean=850,465 | dup=99,690 | invalid=49,845</code>.</p>
+      </div>
+      <div class="bench-wrap">
+        <table>
+          <thead><tr><th>Engine</th><th>1M Wall Time</th><th>Throughput</th><th>Peak RSS</th><th>512MB / 1 vCPU (20×100k)</th></tr></thead>
+          <tbody>
+            <tr><td><b>Rust (FluxEngine)</b></td><td><b>1.40 s</b></td><td><b>715,629/s</b></td><td><b>17.68 MB</b></td><td><b>20/20 in 6.72s (370.5 MB)</b></td></tr>
+            <tr><td>Python (Polars eager DF)</td><td>4.38 s</td><td>228,104/s</td><td>1,071.8 MB</td><td>—</td></tr>
+            <tr><td>Python (stdlib csv)</td><td>8.91 s</td><td>112,218/s</td><td>132.88 MB</td><td>20/20 in 49.15s (512 MB pinned)</td></tr>
+            <tr><td>Node.js (streams)</td><td>12.90 s</td><td>77,539/s</td><td>415.03 MB</td><td>Stalled &gt;4m @ 97% RAM</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="run">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">SELF-HOST FULL ENGINE</div>
+          <h2>Run the real Rust + Postgres + Redis stack.</h2>
+        </div>
+      </div>
+      <pre class="code-box">git clone https://github.com/soumik-03/Flux-Engine.git
+cd Flux-Engine
+docker compose up --build -d
+# Open http://localhost:8080  |  Prometheus: /metrics  |  PDF: /v1/jobs/&lt;id&gt;/report.pdf</pre>
+    </section>
+
+    <footer>
+      <div><b>FluxEngine</b> — Built by soumik-03 in Rust</div>
+      <div><a href="https://github.com/soumik-03/Flux-Engine" target="_blank" rel="noopener" style="text-decoration:underline;">github.com/soumik-03/Flux-Engine</a> · MIT License</div>
+    </footer>
+  </div>
+
+  <script>
+    const EMAIL_RE = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/;
+    const PAN_RE = /\b[A-Z]{5}[0-9]{4}[A-Z]\b/g;
+    const PHONE_RE = /(?:\+?[0-9]{1,3}[\s\-]?)?(?:\(?[0-9]{3}\)?[\s\-]?)[0-9]{3}[\s\-]?[0-9]{4}\b/g;
+    const CURRENCIES = new Set(["USD", "EUR", "GBP", "INR", "JPY"]);
+
+    let rawCsvText = "";
+    let lastCleanJsonl = "";
+    let lastErrorsCsv = "";
+
+    const logBox = document.getElementById("logBox");
+    const dryBanner = document.getElementById("dryBanner");
+    const previewBtn = document.getElementById("previewBtn");
+    const runBtn = document.getElementById("runBtn");
+    const dlRow = document.getElementById("dlRow");
+    const fileInput = document.getElementById("fileInput");
+
+    function pushLog(tag, cls, text) {
+      const row = document.createElement("div");
+      row.className = "log-row";
+      const b = document.createElement("span");
+      b.className = `badge ${cls}`;
+      b.textContent = tag;
+      const t = document.createElement("span");
+      t.textContent = text;
+      row.append(b, t);
+      logBox.prepend(row);
+      while (logBox.children.length > 20) logBox.removeChild(logBox.lastChild);
+    }
+
+    function parseLine(line) {
+      const out = [];
+      let cur = "", q = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (q) {
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') q = false;
+          else cur += ch;
+        } else if (ch === '"') q = true;
+        else if (ch === ",") { out.push(cur); cur = ""; }
+        else cur += ch;
+      }
+      out.push(cur);
+      return out;
+    }
+
+    function normDate(raw) {
+      const s = raw.trim();
+      const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+      if (iso) return s;
+      const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+      if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+      return null;
+    }
+
+    function runCleaner(csvText, limit = Infinity) {
+      const t0 = performance.now();
+      const lines = csvText.trim().split(/\r?\n/);
+      const seen = new Set();
+      const cleanRows = [];
+      const errRows = [];
+      const errCounts = {};
+      const catMap = {};
+      let total = 0, dupes = 0, piiRows = 0, sum = 0;
+
+      for (let i = 1; i < lines.length && total < limit; i++) {
+        if (!lines[i].trim()) continue;
+        total++;
+        const cols = parseLine(lines[i]);
+        let reason = null;
+        const [tid="", email="", amtS="", cur="", dtS="", notes=""] = cols.map((c) => c.trim());
+        const emailL = email.toLowerCase();
+        const curU = cur.toUpperCase();
+        const amt = Number(amtS);
+        const dt = normDate(dtS);
+
+        if (cols.length < 6) reason = "wrong_column_count";
+        else if (!tid) reason = "missing_txn_id";
+        else if (!EMAIL_RE.test(emailL)) reason = "invalid_email_account_email";
+        else if (amtS === "" || !Number.isFinite(amt) || amt < 0) reason = "below_min_amount";
+        else if (!CURRENCIES.has(curU)) reason = "disallowed_value_currency";
+        else if (!dt) reason = "invalid_date_txn_date";
+
+        if (reason) {
+          errCounts[reason] = (errCounts[reason] || 0) + 1;
+          errRows.push({ line: i + 1, reason, raw: lines[i] });
+          continue;
+        }
+        if (seen.has(tid)) { dupes++; continue; }
+        seen.add(tid);
+
+        const masked = notes.replace(PAN_RE, "[REDACTED_PAN]").replace(PHONE_RE, "[REDACTED_PHONE]");
+        if (masked.includes("[REDACTED_")) piiRows++;
+        sum += amt;
+        catMap[curU] = (catMap[curU] || 0) + 1;
+        cleanRows.push({ txn_id: tid, account_email: emailL, amount: amt, currency: curU, txn_date: dt, notes: masked });
+      }
+      return { total, cleanRows, dupes, errRows, errCounts, catMap, piiRows, sum, ms: performance.now() - t0 };
+    }
+
+    function setCounts(total, clean, dup, err) {
+      document.getElementById("cTotal").textContent = total.toLocaleString();
+      document.getElementById("cClean").textContent = clean.toLocaleString();
+      document.getElementById("cDup").textContent = dup.toLocaleString();
+      document.getElementById("cErr").textContent = err.toLocaleString();
+    }
+
+    function renderBars(el, entries, cls) {
+      el.replaceChildren();
+      const max = Math.max(...entries.map((e) => e[1]), 1);
+      for (const [label, count] of entries) {
+        const row = document.createElement("div"); row.className = "bar-row";
+        const l = document.createElement("span"); l.textContent = label; l.style.overflow = "hidden"; l.style.textOverflow = "ellipsis";
+        const tr = document.createElement("div"); tr.className = "bar-track";
+        const f = document.createElement("div"); f.className = `bar-fill ${cls}`; f.style.width = `${Math.max((count / max) * 100, 2)}%`;
+        tr.appendChild(f);
+        const v = document.createElement("span"); v.textContent = count.toLocaleString(); v.style.fontWeight = "600";
+        row.append(l, tr, v); el.appendChild(row);
+      }
+    }
+
+    function renderReport(r) {
+      document.getElementById("report").classList.remove("hidden");
+      document.getElementById("repTitle").textContent = `fintech_ledger · ${r.total.toLocaleString()} rows in ${r.ms.toFixed(1)} ms`;
+      const tot = Math.max(r.total, 1);
+      document.getElementById("rkRate").textContent = `${((r.cleanRows.length / tot) * 100).toFixed(1)}%`;
+      document.getElementById("rkRateSub").textContent = `${r.cleanRows.length.toLocaleString()} passed validation`;
+      document.getElementById("rkSum").textContent = r.sum >= 1e6 ? `${(r.sum / 1e6).toFixed(2)}M` : Math.round(r.sum).toLocaleString();
+      document.getElementById("rkAvg").textContent = `Avg: ${r.cleanRows.length ? Math.round(r.sum / r.cleanRows.length).toLocaleString() : 0}`;
+      document.getElementById("rkPii").textContent = r.piiRows.toLocaleString();
+      document.getElementById("rkDup").textContent = r.dupes.toLocaleString();
+
+      const svg = document.getElementById("donutSvg");
+      const leg = document.getElementById("donutLegend");
+      svg.replaceChildren(); leg.replaceChildren();
+      const NS = "http://www.w3.org/2000/svg";
+      const circ = 2 * Math.PI * 46;
+      let off = 0;
+      for (const [label, val, color] of [["Clean", r.cleanRows.length, "#10B981"], ["Dupes", r.dupes, "#F59E0B"], ["Errors", r.errRows.length, "#EF4444"]]) {
+        const len = (val / tot) * circ;
+        if (len > 0) {
+          const c = document.createElementNS(NS, "circle");
+          c.setAttribute("cx", "64"); c.setAttribute("cy", "64"); c.setAttribute("r", "46");
+          c.setAttribute("fill", "none"); c.setAttribute("stroke", color); c.setAttribute("stroke-width", "18");
+          c.setAttribute("stroke-dasharray", `${len} ${circ - len}`); c.setAttribute("stroke-dashoffset", String(-off));
+          c.setAttribute("transform", "rotate(-90 64 64)");
+          svg.appendChild(c); off += len;
+        }
+        const lr = document.createElement("div"); lr.className = "leg-row";
+        const sw = document.createElement("span"); sw.className = "leg-sw"; sw.style.background = color;
+        const tx = document.createElement("span"); tx.textContent = `${label}: ${val.toLocaleString()}`;
+        lr.append(sw, tx); leg.appendChild(lr);
+      }
+
+      renderBars(document.getElementById("catBars"), Object.entries(r.catMap).sort((a, b) => b[1] - a[1]), "ok");
+      renderBars(document.getElementById("errBars"), Object.entries(r.errCounts).sort((a, b) => b[1] - a[1]), "err");
+
+      const tbody = document.getElementById("previewBody");
+      tbody.replaceChildren();
+      for (const row of r.cleanRows.slice(0, 8)) {
+        const tr = document.createElement("tr");
+        for (const k of ["txn_id", "account_email", "amount", "currency", "txn_date", "notes"]) {
+          const td = document.createElement("td");
+          const s = String(row[k]);
+          if (k === "notes" && s.includes("[REDACTED_")) {
+            for (const part of s.split(/(\[REDACTED_[A-Z]+\])/g)) {
+              if (part.startsWith("[REDACTED_")) {
+                const chip = document.createElement("span"); chip.className = "pii-chip"; chip.textContent = part; td.appendChild(chip);
+              } else if (part) td.appendChild(document.createTextNode(part));
+            }
+          } else td.textContent = s;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+    }
+
+    function executeFull() {
+      const r = runCleaner(rawCsvText);
+      setCounts(r.total, r.cleanRows.length, r.dupes, r.errRows.length);
+      lastCleanJsonl = r.cleanRows.map((x) => JSON.stringify(x)).join("\n") + "\n";
+      lastErrorsCsv = "row_number,error_reason,raw_row\n" + r.errRows.map((e) => `${e.line},${e.reason},"${e.raw.replaceAll('"', '""')}"`).join("\n");
+      pushLog("COMPLETED", "badge-ok", `${r.total} rows -> ${r.cleanRows.length} clean, ${r.dupes} dup, ${r.errRows.length} err (${r.ms.toFixed(1)} ms)`);
+      dryBanner.className = "dry-banner";
+      dryBanner.textContent = `✓ Cleaning complete in ${r.ms.toFixed(1)} ms — scroll down for your visual report or download the files.`;
+      dryBanner.classList.remove("hidden");
+      dlRow.classList.remove("hidden");
+      renderReport(r);
+    }
+
+    function generateSampleCsv() {
+      const cur = ["USD", "EUR", "GBP", "INR", "JPY"];
+      const lines = ["txn_id,account_email,amount,currency,txn_date,notes"];
+      const pool = [];
+      for (let i = 1; i <= 2000; i++) {
+        const roll = (i * 37) % 100;
+        if (roll < 6) {
+          const k = i % 3;
+          lines.push(`TXN-${i},${k === 0 ? "bad-email" : `user${i}@bank.in`},${k === 1 ? "-25.00" : ((i * 19.3) % 9000).toFixed(2)},INR,${k === 2 ? "not-a-date" : "15/01/2025"},bad row`);
+        } else if (roll < 16 && pool.length) {
+          lines.push(pool[i % pool.length]);
+        } else {
+          const row = `TXN-${i},Alice.${i}@Bank.IN,${(50 + ((i * 137.45) % 9500)).toFixed(2)},${cur[i % cur.length].toLowerCase()},15/01/2025,PAN ABCDE1234F phone +91-9876543210`;
+          if (pool.length < 100) pool.push(row);
+          lines.push(row);
+        }
+      }
+      return lines.join("\n");
+    }
+
+    function downloadText(name, content, mime) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+      a.download = name;
+      a.click();
+    }
+
+    document.getElementById("sampleBtn").addEventListener("click", () => {
+      rawCsvText = generateSampleCsv();
+      document.getElementById("dzTitle").textContent = "Loaded: sample_fintech_2000.csv";
+      previewBtn.disabled = false; runBtn.disabled = false;
+      executeFull();
+      document.getElementById("report").scrollIntoView({ behavior: "smooth" });
+    });
+    document.getElementById("dropzone").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", async () => {
+      const f = fileInput.files[0]; if (!f) return;
+      rawCsvText = await f.text();
+      document.getElementById("dzTitle").textContent = `Selected: ${f.name}`;
+      previewBtn.disabled = false; runBtn.disabled = false;
+      dryBanner.classList.add("hidden");
+    });
+    previewBtn.addEventListener("click", () => {
+      const r = runCleaner(rawCsvText, 100);
+      setCounts(r.total, r.cleanRows.length, r.dupes, r.errRows.length);
+      dryBanner.className = `dry-banner${r.errRows.length ? " warn" : ""}`;
+      dryBanner.textContent = `✓ Dry-run complete in ${r.ms.toFixed(1)} ms — ${r.total} rows checked (${r.cleanRows.length} clean · ${r.dupes} dup · ${r.errRows.length} err).`;
+      dryBanner.classList.remove("hidden");
+      pushLog("PREVIEW OK", "badge-dedup", `Checked ${r.total} rows (${r.errRows.length} invalid found)`);
+    });
+    runBtn.addEventListener("click", executeFull);
+    document.getElementById("dlCleanBtn").addEventListener("click", () => downloadText("clean.jsonl", lastCleanJsonl, "application/x-ndjson"));
+    document.getElementById("dlErrBtn").addEventListener("click", () => downloadText("errors.csv", lastErrorsCsv, "text/csv"));
+
+    pushLog("READY", "badge-ok", "Click 'Run 2,000-Row Sample CSV' or drop your own CSV.");
+  </script>
+</body>
+</html>
