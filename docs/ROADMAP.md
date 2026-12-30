@@ -1,0 +1,42 @@
+# FluxEngine — 6-Week Execution Roadmap
+
+Build in two clear milestones:
+- **Milestone A (Weeks 1–3)**: Resume-ready MVP (core engine + benchmarks + dynamic rules + REST API + Postgres).
+- **Milestone B (Weeks 4–6)**: Production & B2B SaaS layer (Redis Streams + SSE + webhooks + mini UI + 512MB container concurrency stress test).
+
+## Week 1: Benchmarking & The Streaming Core
+- [x] Scaffold `GEMINI.md`, `docs/ROADMAP.md`, and `Cargo.toml`.
+- [x] Build `benchmarks/generate_data.py` for deterministic 100k and 1M row CSV datasets (`id,name,email,company,amount,currency,created_at,notes_html`) with ~10% exact duplicates and ~5% corrupted rows.
+- [x] Build baseline scripts: `benchmarks/bench_python.py` (stdlib `csv`), `benchmarks/bench_node.mjs` (Node streams + manual/streaming CSV), and optional Polars comparison note.
+- [x] Build `src/engine/` streaming CSV pipeline using reusable `csv::ByteRecord`, `xxh3_64` deduplication, email/amount/currency/ISO-date validation, `BufWriter` outputs (`clean.jsonl` + `errors.csv`), and JSON run summary.
+- [x] Run `benchmarks/run_all.sh` comparing Wall Time, Peak RSS RAM, and throughput across Python, Node, and Rust. Verify identical clean/duplicate/invalid row counts.
+
+## Week 2: Dynamic `PipelineSpec` Rules, Transforms & Presets
+- [ ] Define `PipelineSpec` JSON schema (column rules, transforms, dedup key config, output format `jsonl`/`csv`).
+- [ ] Add transforms: `trim`, `lowercase`, `iso_date`, `strip_html`, `pii_redact` (email/phone/CC/PAN/Aadhaar), and `chunk_text` for AI/RAG datasets.
+- [ ] Add optional fixed-memory Bloom filter dedup mode (true O(1) memory with documented false-positive rate) for 10M+ row scale.
+- [ ] Add blocked fuzzy dedup (`strsim` Jaro-Winkler within prefix buckets, never O(N²)).
+- [ ] Add 4 presets: `ecommerce_catalog`, `fintech_ledger`, `hr_candidates`, `ai_rag_prep`.
+- [ ] Add bounded-size `.xlsx` ingestion via `calamine` (with documented non-streaming memory caveat).
+
+## Week 3: Axum REST API, Streaming Uploads & PostgreSQL
+- [ ] Add `docker-compose.yml` (PostgreSQL + Redis + Prometheus).
+- [ ] Implement `JobStore` trait with `sqlx` Postgres implementation + `InMemoryJobStore` for fast offline tests.
+- [ ] Endpoints: `POST /v1/jobs/preview` (dry-run first 100 rows in <20ms), `POST /v1/jobs` (streaming multipart upload to disk + `Idempotency-Key`), `GET /v1/jobs/{id}`, `GET /v1/jobs/{id}/clean`, `GET /v1/jobs/{id}/errors`.
+
+## Week 4: Redis Streams Queue, Worker Pool & Live SSE
+- [ ] Implement `RedisStreamQueue` using `XADD`, `XREADGROUP`, `XACK`, and stale-job recovery (`XAUTOCLAIM`).
+- [ ] Bounded Tokio worker pool (`Semaphore`, `spawn_blocking`, graceful `SIGTERM` drain).
+- [ ] Emit progress every 10,000 rows via Redis Pub/Sub -> `GET /v1/jobs/{id}/stream` (SSE).
+- [ ] Per-API-key rate limiting + Prometheus `/metrics` (`flux_jobs_total`, `flux_rows_processed_total`, `flux_job_duration_seconds`).
+
+## Week 5: Webhooks, Mini Dashboard & Client Snippets
+- [ ] Implement HMAC-SHA256 signed completion webhooks (`X-Flux-Signature`) with exponential backoff retries.
+- [ ] Serve single-file live monitor dashboard at `GET /` (drag-and-drop CSV, preset selector, SSE progress bar, file downloads).
+- [ ] Add minimal `/examples/flux_client.py` and `/examples/flux_client.mjs`.
+
+## Week 6: Hardening, 512MB Container Stress Test & Polish
+- [ ] Multi-stage `Dockerfile` (<45MB final image).
+- [ ] **512MB RAM / 1 vCPU Docker concurrency benchmark**: 20 concurrent 100k-row jobs comparing Python, Node, Polars, and FluxEngine.
+- [ ] GitHub Actions CI (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `docker build`).
+- [ ] Resume-ready `README.md` with architecture diagram, real verified benchmark tables, and demo GIF.

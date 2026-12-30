@@ -1,0 +1,8 @@
+/target
+/benchmarks/data
+/benchmarks/out
+*.jsonl
+*.csv
+!tests/fixtures/*.csv
+.DS_Store
+Thumbs.db
